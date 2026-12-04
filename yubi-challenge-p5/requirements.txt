@@ -1,4 +1,0 @@
-numpy==2.5.4
-PyYAML==6.0.3
-pytest==9.2.0
-hypothesis==6.170.27
