@@ -1,0 +1,4 @@
+environment: Python 3.12.3 | numpy 2.5.4 | Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39 | x86_64 | command: python -m aegis bench --sizes 50 (and, separately, --sizes 500) --days 504
+ clients   run s  audit s   orders  orders/s  p50 us  p95 us  p99 us  peak MB
+      50     3.9      1.7    45278     11662    21.1    49.3    83.4      127  ok
+     500    82.9     25.5  1179724     14232    16.0    36.9    62.8     1263  ok

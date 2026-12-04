@@ -32,17 +32,19 @@ def audit(res) -> dict:
     c_re = cl.cash0[None, :] + np.cumsum(dc, axis=0)
     out["reconcile_ok"] = bool((q_re == res.hist_qty).all() and (c_re == res.hist_cash).all())
 
-    # ---------- B. authorisation
-    dec = np.array([(d[2], d[3], d[4], d[6]) for d in res.decisions], dtype=np.int64).reshape(-1, 4)
+    # ---------- B. authorisation (decision log: id, day, client, instr, side, req, approved, bits, status, kind, origin, ref)
+    dec = np.array([(d[2], d[3], d[4], d[6], d[11]) for d in res.decisions], dtype=np.int64).reshape(-1, 5)
     ids = A["decision"]
     if len(ids):
         d = dec[ids]
         bad = (d[:, 0] != A["client"]) | (d[:, 1] != A["instr"]) | (d[:, 2] != A["side"]) | (d[:, 3] != A["qty"])
         out["unauthorized_fills"] = int(bad.sum())
+        ref = d[:, 4]
     else:
         out["unauthorized_fills"] = 0
+        ref = np.zeros(0, dtype=np.int64)
 
-    # ---------- C. trade-level replay (independent re-implementation of the rules)
+    # ---------- C. trade-level replay (independent re-implementation of the rules; EVERY fill, BOTH sides)
     q = np.zeros((C, N), dtype=np.int64)
     cash = cl.cash0.astype(np.int64).copy()
     cnt = dict(unsuitable_trades=0, trade_breaches=0, short_sells=0, turnover_breaches=0, bogus_cures=0,
@@ -50,6 +52,18 @@ def audit(res) -> dict:
     sec_of, cls_of = uni.sector, uni.cls
     sec_members = [np.flatnonzero(sec_of == s) for s in range(S)]
     cls_members = [np.flatnonzero(cls_of == k) for k in range(K)]
+    notexempt = ~pol.exempt[cls_of]
+    mrg = pol.margin_bps
+
+    def flags(qrow, px, cash_, c, b):
+        v = qrow * px
+        nav_ = int(cash_) + int(v.sum())
+        sg = notexempt & (v * 10_000 > int(pol.single_cap[b]) * nav_)
+        sc_ = np.array([int(v[m].sum()) * 10_000 > int(pol.sector_cap[b]) * nav_ for m in sec_members])
+        cc_ = np.array([int(v[m].sum()) * 10_000 > int(pol.class_cap[b, k]) * nav_ for k, m in enumerate(cls_members)])
+        cb = int(cash_) < 0 or nav_ <= 0 or int(cash_) * 10_000 < int(cl.floor_bps[c]) * nav_
+        return sg, sc_, cc_, cb, v, nav_
+
     cur_day, turn, shares = -1, {}, np.zeros(N, dtype=np.int64)
     for k in range(out["n_fills"]):
         t, c, i, side, n_, ep, fee_, kind = (int(A["day"][k]), int(A["client"][k]), int(A["instr"][k]),
@@ -60,44 +74,39 @@ def audit(res) -> dict:
         px = md.px[t]
         p, b, sec, kc = int(px[i]), int(cl.band[t, c]) - 1, int(sec_of[i]), int(cls_of[i])
         maxr = int(pol.max_rating[b])
-        v0 = q[c] * px
-        nav0 = int(cash[c]) + int(v0.sum())
+        sg0, sc0, cc0, cb0, v0, nav0 = flags(q[c], px, cash[c], c, b)
         excluded = sec >= 0 and bool(cl.excl[t, c, sec])
         unsuit = int(md.rating[t, i]) > maxr
-        if abs(ep - p) * 10_000 > 1000 * p:
-            cnt["price_breaches"] += 1
+        if abs(ep - p) * 10_000 > 1000 * p or abs(int(ref[k]) - p) * 10_000 > pol.fat_finger_bps * p:
+            cnt["price_breaches"] += 1                      # fill price or proposer's reference outside the band
         shares[i] += n_
-        if shares[i] > int(md.adv[t, i]) * pol.remediation_bps // 10_000:
+        lim = pol.remediation_bps if kind == KIND_CURE else pol.participation_bps
+        if shares[i] > int(md.adv[t, i]) * lim // 10_000:   # normal fills: 5% of ADV; genuine cures: separate 15% budget
             cnt["liquidity_breaches"] += 1
         if side > 0:
             if (not md.buy_ok[t, i]) or (not cl.kyc_ok[t, c]) or unsuit or excluded or cl.restricted[c, i]:
                 cnt["unsuitable_trades"] += 1
-        else:
-            if kind == KIND_CURE:      # a cure must be genuine: pre-trade the position was ineligible or hard-breached
-                single = (not pol.exempt[kc]) and int(v0[i]) * 10_000 > int(pol.single_cap[b]) * nav0
-                sv = int(v0[sec_members[sec]].sum()) if sec >= 0 else 0
-                secb = sec >= 0 and sv * 10_000 > int(pol.sector_cap[b]) * nav0
-                clsb = int(v0[cls_members[kc]].sum()) * 10_000 > int(pol.class_cap[b, kc]) * nav0
-                cashb = kc == 4 and int(cash[c]) * 10_000 < int(cl.floor_bps[c]) * nav0
-                if not (unsuit or excluded or single or secb or clsb or cashb):
-                    cnt["bogus_cures"] += 1
+        elif kind == KIND_CURE:       # a cure must be genuine: pre-trade the position was ineligible or past early-warning
+            single = bool(notexempt[i]) and int(v0[i]) * 10_000 > (int(pol.single_cap[b]) - mrg) * nav0
+            secb = sec >= 0 and int(v0[sec_members[sec]].sum()) * 10_000 > (int(pol.sector_cap[b]) - mrg) * nav0
+            clsb = int(v0[cls_members[kc]].sum()) * 10_000 > (int(pol.class_cap[b, kc]) - mrg) * nav0
+            cashb = kc == 4 and int(cash[c]) * 10_000 < (int(cl.floor_bps[c]) + mrg) * nav0
+            if not (unsuit or excluded or single or secb or clsb or cashb):
+                cnt["bogus_cures"] += 1
         q[c, i] += side * n_
         cash[c] -= side * n_ * ep + fee_
-        v1 = q[c] * px
-        nav1 = int(cash[c]) + int(v1.sum())
+        sg1, sc1, cc1, cb1, v1, nav1 = flags(q[c], px, cash[c], c, b)
         if q[c, i] < 0:
             cnt["short_sells"] += 1
         if kind != KIND_CURE:
             turn[c] = turn.get(c, 0) + n_ * p
             if turn[c] * 10_000 > pol.turnover_cap_bps * nav0:
                 cnt["turnover_breaches"] += 1
-        if side > 0:
-            bad = int(cash[c]) < 0 or int(cash[c]) * 10_000 < int(cl.floor_bps[c]) * nav1
-            bad |= (not pol.exempt[kc]) and int(v1[i]) * 10_000 > int(pol.single_cap[b]) * nav1
-            if sec >= 0:
-                bad |= int(v1[sec_members[sec]].sum()) * 10_000 > int(pol.sector_cap[b]) * nav1
-            bad |= int(v1[cls_members[kc]].sum()) * 10_000 > int(pol.class_cap[b, kc]) * nav1
-            cnt["trade_breaches"] += int(bad)
+        new = bool((sg1 & ~sg0).any() or (sc1 & ~sc0).any() or (cc1 & ~cc0).any() or (cb1 and not cb0))
+        own = False
+        if side > 0:                  # a buy may not leave ANY limit touching its own instrument breached (even if it was before)
+            own = bool(sg1[i]) or (sec >= 0 and bool(sc1[sec])) or bool(cc1[kc]) or cb1
+        cnt["trade_breaches"] += int(new or own)
     out.update(cnt)
 
     # ---------- D. end-of-day exceedances (vectorised)
@@ -130,12 +139,17 @@ def audit(res) -> dict:
         anyv |= m
     out["eod_exceedances"] = {k: int(m.sum()) for k, m in kinds.items()}
     out["eod_client_days"] = int(anyv.sum())
-    run = np.zeros(C, dtype=np.int64)
-    longest = np.zeros(C, dtype=np.int64)
-    for row in anyv:
-        run = np.where(row, run + 1, 0)
-        longest = np.maximum(longest, run)
-    out["max_cure_latency_days"] = int(longest.max()) if C else 0
+    events = []                                    # one event = one uninterrupted exceedance of one kind for one client
+    for m in kinds.values():
+        run = np.zeros(C, dtype=np.int64)
+        for row in m:
+            ended = (run > 0) & ~row
+            events += run[ended].tolist()
+            run = np.where(row, run + 1, 0)
+        events += run[run > 0].tolist()
+    out["cure_events"] = len(events)
+    out["max_cure_latency_days"] = int(max(events)) if events else 0
+    out["mean_cure_latency_days"] = round(float(np.mean(events)), 2) if events else 0.0
     out["clients_affected"] = int(anyv.any(axis=0).sum())
     active = sum(cnt[k] for k in ("unsuitable_trades", "trade_breaches", "short_sells", "turnover_breaches",
                                   "bogus_cures", "liquidity_breaches", "price_breaches"))

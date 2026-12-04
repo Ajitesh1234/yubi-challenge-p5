@@ -20,7 +20,8 @@ DEFAULT_PATH = pathlib.Path(__file__).resolve().parents[2] / "config" / "policy.
 @dataclass(frozen=True)
 class Policy:
     version: str
-    digest: str
+    digest: str          # short, for display
+    digest_full: str     # full SHA-256 of the policy file content
     n_bands: int
     band_names: tuple
     max_rating: np.ndarray       # [B]
@@ -58,9 +59,9 @@ class Policy:
         exempt = np.zeros(K, dtype=bool)
         for c in g["single_name_exempt_classes"]:
             exempt[CLS[c]] = True
-        digest = hashlib.sha256(yaml.safe_dump(d, sort_keys=True).encode()).hexdigest()[:12]
+        full = hashlib.sha256(yaml.safe_dump(d, sort_keys=True).encode()).hexdigest()
         pol = Policy(
-            version=str(d["version"]), digest=digest, n_bands=B,
+            version=str(d["version"]), digest=full[:12], digest_full=full, n_bands=B,
             band_names=tuple(bands[b]["name"] for b in keys),
             max_rating=arr("max_risk_rating"), single_cap=arr("single_cap_bps"),
             sector_cap=arr("sector_cap_bps"), class_cap=mat("class_cap_bps"), saa=mat("saa_bps"),

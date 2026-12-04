@@ -66,11 +66,12 @@ class ComplianceGate:
         sec_c = np.clip(uni.sector, 0, S - 1)
         inel = (q > 0) & ((self.md.rating[t][None, :] > pol.max_rating[b][:, None]) |
                           ((uni.sector >= 0)[None, :] & cl.excl[t][:, sec_c]))
-        single = (~pol.exempt[uni.cls])[None, :] & (v * 10_000 > pol.single_cap[b][:, None] * nav[:, None])
+        m = pol.margin_bps                                   # cures trigger at (cap - margin): early warning
+        single = (~pol.exempt[uni.cls])[None, :] & (v * 10_000 > (pol.single_cap[b][:, None] - m) * nav[:, None])
         sec_v, cls_v = v @ self.sec_oh, v @ self.cls_oh
-        sec = sec_v * 10_000 > pol.sector_cap[b][:, None] * nav[:, None]
-        cls = cls_v * 10_000 > pol.class_cap[b] * nav[:, None]
-        cash = self.book.cash * 10_000 < cl.floor_bps * nav
+        sec = sec_v * 10_000 > (pol.sector_cap[b][:, None] - m) * nav[:, None]
+        cls = cls_v * 10_000 > (pol.class_cap[b] - m) * nav[:, None]
+        cash = self.book.cash * 10_000 < (cl.floor_bps + m) * nav
         return np.flatnonzero(inel.any(1) | single.any(1) | sec.any(1) | cls.any(1) | cash)
 
     def cure_excess(self, c: int, i: int, v: np.ndarray, nav: int) -> int:
@@ -84,28 +85,53 @@ class ComplianceGate:
         sec, k = int(uni.sector[i]), int(uni.cls[i])
         if self.md.rating[t, i] > pol.max_rating[b] or (sec >= 0 and self.cl.excl[t, c, sec]):
             return held                                    # unsuitable / excluded: exit entirely
-        need = 0
+        need, m = 0, pol.margin_bps
         if not pol.exempt[k]:
             cap = int(pol.single_cap[b])
-            if val * 10_000 > cap * nav:
+            if val * 10_000 > (cap - m) * nav:
                 need = max(need, val - pol.soft(cap) * nav // 10_000)
         if sec >= 0:
             sv, cap = int(v[self.sec_idx[sec]].sum()), int(pol.sector_cap[b])
-            if sv * 10_000 > cap * nav:
+            if sv * 10_000 > (cap - m) * nav:
                 need = max(need, -(-(sv - pol.soft(cap) * nav // 10_000) * val // sv))
         cv, cap = int(v[self.cls_idx[k]].sum()), int(pol.class_cap[b, k])
-        if cv * 10_000 > cap * nav:
+        if cv * 10_000 > (cap - m) * nav:
             need = max(need, -(-(cv - pol.soft(cap) * nav // 10_000) * val // cv))
         if k == LIQ:
             cash, fl = int(self.book.cash[c]), int(self.cl.floor_bps[c])
-            if cash * 10_000 < fl * nav:
+            if cash * 10_000 < (fl + m) * nav:
                 need = max(need, (fl + pol.cash_buffer_bps) * nav // 10_000 - cash)
         return min(held, -(-need // px)) if need > 0 else 0
 
+    def _breach_bits(self, v, nav, cash, c, b) -> int:
+        """Hard-limit breaches (strict caps, no margin) of client c's portfolio v (paise per instrument)."""
+        pol, bits = self.pol, 0
+        if cash < 0 or nav <= 0 or cash * 10_000 < int(self.cl.floor_bps[c]) * nav:
+            bits |= CASH_FLOOR
+        if ((~pol.exempt[self.uni.cls]) & (v * 10_000 > pol.single_cap[b] * nav)).any():
+            bits |= SINGLE_NAME
+        if ((v @ self.sec_oh) * 10_000 > pol.sector_cap[b] * nav).any():
+            bits |= SECTOR
+        if ((v @ self.cls_oh) * 10_000 > pol.class_cap[b] * nav).any():
+            bits |= CLASS_CAP
+        return bits
+
+    def _new_breach(self, c, i, side, q, v, nav, cash, pre, b) -> int:
+        """Breach bits that the fill (either side, incl. its fee + slippage hit on NAV) would CREATE."""
+        px, pol = int(self.px[i]), self.pol
+        ep = exec_price(px, side, q, int(self.md.adv[self.t, i]), pol)
+        cash_post = cash - side * q * ep - fee(q, ep, pol)
+        v2 = v.copy()
+        v2[i] += side * q * px
+        return self._breach_bits(v2, cash_post + int(v2.sum()), cash_post, c, b) & ~pre
+
     # ------------------------------------------------------------------ the decision
-    def review(self, o: Order) -> Decision:
+    def review(self, o: Order, origin: int = 0) -> Decision:
+        """origin: 0 = internal agent, 1 = external/untrusted proposer (kept separate from order kind)."""
         d = self._review(o)
-        self.log.append((len(self.log), self.t, o.client, o.instr, o.side, o.qty, d.approved, d.bits, d.status, o.kind))
+        ref = int(o.ref_px) if isinstance(o.ref_px, (int, np.integer)) else 0
+        self.log.append((len(self.log), self.t, o.client, o.instr, o.side, o.qty, d.approved, d.bits, d.status,
+                         o.kind, origin, ref))
         return d
 
     def decision_id(self) -> int:
@@ -136,26 +162,41 @@ class ComplianceGate:
         used = int(self.used[i])
         bits = 0
 
+        pre = self._breach_bits(v, nav, cash, c, b)
         if side < 0:                                              # ----- SELL
             q1 = q
             if q1 > held:
                 bits |= NO_SHORT
                 q1 = max(held, 0)
-            e = min(q1, self.cure_excess(c, i, v, nav)) if kind == KIND_CURE else 0
-            room = (adv * (pol.remediation_bps if e > 0 else pol.participation_bps)) // 10_000 - used
+            exempt = False
+            if kind == KIND_CURE:                                 # entitlement is re-derived here; labels are not trusted
+                ex = self.cure_excess(c, i, v, nav)
+                if ex > 0:
+                    exempt, q1 = True, min(q1, ex)                # a cure can only sell what actually needs curing
+            room = (adv * (pol.remediation_bps if exempt else pol.participation_bps)) // 10_000 - used
             if q1 > max(room, 0):
                 bits |= LIQUIDITY
                 q1 = max(room, 0)
-            e = min(e, q1)
-            non_ex = q1 - e
-            t_room = (pol.turnover_cap_bps * nav - 10_000 * int(self.turn[c])) // (10_000 * px)
-            if non_ex > max(t_room, 0):
-                bits |= TURNOVER
-                q1 = e + max(t_room, 0)
+            if not exempt:
+                t_room = (pol.turnover_cap_bps * nav - 10_000 * int(self.turn[c])) // (10_000 * px)
+                if q1 > max(t_room, 0):
+                    bits |= TURNOVER
+                    q1 = max(t_room, 0)
+            if q1 > 0:                                            # every fill is checked on the post-trade portfolio
+                nb = self._new_breach(c, i, -1, q1, v, nav, cash, pre, b)
+                if nb:
+                    bits |= nb
+                    lo, hi = 0, q1
+                    while lo < hi:
+                        mid = (lo + hi + 1) // 2
+                        if not self._new_breach(c, i, -1, mid, v, nav, cash, pre, b):
+                            lo = mid
+                        else:
+                            hi = mid - 1
+                    q1 = lo
             if q1 <= 0:
                 return self._reject(bits)
-            exempt_all = e == q1 and e > 0
-            return Decision(q1, bits, exempt_all, "APPROVED" if q1 == q and bits == 0 else "TRIMMED")
+            return Decision(q1, bits, exempt, "APPROVED" if q1 == q and bits == 0 else "TRIMMED")
 
         # ----- BUY: structural rules first (all-or-nothing)
         if not cl.kyc_ok[t, c]:
@@ -202,11 +243,20 @@ class ComplianceGate:
         full_bits = viol(q) | (LIQUIDITY if q > max(room, 0) else 0)
         if full_bits == 0:
             return Decision(q, 0, False, "APPROVED")
-        lo = 0
-        while lo < hi:
-            mid = (lo + hi + 1) // 2
-            if viol(mid) == 0:
-                lo = mid
-            else:
-                hi = mid - 1
+        def search(hi_: int, extra: bool) -> int:
+            lo_ = 0
+            while lo_ < hi_:
+                mid = (lo_ + hi_ + 1) // 2
+                if viol(mid) == 0 and not (extra and self._new_breach(c, i, 1, mid, v, nav, cash, pre, b)):
+                    lo_ = mid
+                else:
+                    hi_ = mid - 1
+            return lo_
+
+        lo = search(hi, False)
+        if lo > 0:
+            nb = self._new_breach(c, i, 1, lo, v, nav, cash, pre, b)   # global post-trade check (all limits)
+            if nb:
+                full_bits |= nb
+                lo = search(lo, True)
         return Decision(lo, full_bits, False, "TRIMMED" if lo > 0 else "REJECTED")

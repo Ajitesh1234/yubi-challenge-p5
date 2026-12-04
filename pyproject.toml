@@ -2,7 +2,7 @@
 name = "aegis-wealth"
 version = "1.0.0"
 description = "Multi-agent autonomous portfolio management with a provable compliance gate"
-requires-python = ">=3.11"
+requires-python = "==3.12.*"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

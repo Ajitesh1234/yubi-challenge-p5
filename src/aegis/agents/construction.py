@@ -45,7 +45,7 @@ def eligibility(pol: Policy, uni: Universe, md: MarketData, cl: Clients, t: int,
     if not cl.kyc_ok[t, c]:
         return np.zeros(uni.n, dtype=bool)
     b = cl.band[t, c] - 1
-    e = md.buy_ok[t] & (md.rating[t] <= pol.max_rating[b]) & ~cl.restricted[c]
+    e = md.buy_ok[t - 1] & (md.rating[t] <= pol.max_rating[b]) & ~cl.restricted[c]   # market state: previous close
     excl = (uni.sector >= 0) & cl.excl[t, c][np.clip(uni.sector, 0, S - 1)]
     return e & ~excl
 

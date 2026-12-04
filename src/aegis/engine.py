@@ -8,6 +8,7 @@ Day t (all prices are the close of day t; fills happen at close +/- modelled sli
 from __future__ import annotations
 
 import time
+from typing import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -56,18 +57,22 @@ class RunResult:
     hist_cash: np.ndarray      # [T,C] int64
     gate_ns: np.ndarray
     runtime_s: float
+    proposals: dict = field(default_factory=dict)   # day -> rebalance proposals handed to the gate (causality tests)
     flags: dict = field(default_factory=dict)
     stats: dict = field(default_factory=dict)
 
 
 def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: str = "base",
                    pol: Policy | None = None, gate: bool = True, alpha: bool = True, regime: bool = True,
-                   rogue_prob: float | None = None) -> RunResult:
+                   rogue_prob: float | None = None, raw_hook: Callable | None = None) -> RunResult:
     t_start = time.perf_counter()
     pol = pol or load_policy()
     sc = SCENARIOS[scenario]
     uni = build_universe(seed)
-    md = MarketData.from_raw(generate_market(seed, T, sc, uni), uni)
+    raw = generate_market(seed, T, sc, uni)
+    if raw_hook is not None:                           # test hook: perturb the raw feed (e.g. one day's prices)
+        raw_hook(raw)
+    md = MarketData.from_raw(raw, uni)
     cl = generate_clients(seed, n_clients, T, sc, uni)
     C, N = n_clients, uni.n
     book = Book(cl.cash0, N)
@@ -82,10 +87,11 @@ def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: s
     gate_ns: list[int] = []
     n_cure = n_rebal_orders = n_ext = 0
     retry: set[int] = set()
+    proposals: dict[int, list] = {}
 
     for t in range(T):
         if t > 0:
-            regime_ag.update(float(md.eq_ret[t]))
+            regime_ag.update(float(md.eq_ret[t - 1]))     # regime knows returns through the PREVIOUS close only
         px = md.px[t]
         if t >= WARMUP:
             g.begin_day(t)
@@ -99,7 +105,11 @@ def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: s
                     if ex > 0 and md.tradable[t, i]:
                         cures.append(Order(int(c), int(i), -1, ex, int(px[i]), KIND_CURE))
                         cure_keys.add((int(c), int(i)))
-            part = md.adv[t] * pol.participation_bps // 10_000
+            # --- decisions use information available at the previous close (t-1); fills happen at day t's price.
+            px0 = md.px[t - 1]
+            v0 = book.qty * px0
+            nav0 = book.cash + v0.sum(axis=1)
+            part = md.adv[t - 1] * pol.participation_bps // 10_000
             cures, _, cure_used = prorate(cures, md.adv[t] * pol.remediation_bps // 10_000)
             n_cure += len(cures)
             on_schedule = (t - WARMUP) % pol.rebalance_every == 0
@@ -109,31 +119,32 @@ def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: s
             sells: list[Order] = []
             buys: list[Order] = []
             if len(who):
-                scores = alpha_ag.scores(t)
+                scores = alpha_ag.scores(t - 1)
                 for c in who:
                     c = int(c)
-                    if not cl.kyc_ok[t, c] or nav[c] <= 0:
+                    if not cl.kyc_ok[t, c] or nav0[c] <= 0:
                         continue
                     elig = eligibility(pol, uni, md, cl, t, c)
                     w = target_weights(pol, uni, int(cl.band[t, c]), elig, scores, regime_ag.equity_scale,
                                        int(cl.floor_bps[c]))
-                    s_, b_ = plan_trades(pol, w, v[c], int(nav[c]), px, book.qty[c], elig, md.tradable[t],
+                    s_, b_ = plan_trades(pol, w, v0[c], int(nav0[c]), px0, book.qty[c], elig, md.tradable[t - 1],
                                          int(book.cash[c]), int(cl.floor_bps[c]))
-                    sells += [Order(c, i, -1, q, int(px[i]), KIND_REBAL) for i, q in s_ if (c, i) not in cure_keys]
-                    buys += [Order(c, i, 1, q, int(px[i]), KIND_REBAL) for i, q in b_]
+                    sells += [Order(c, i, -1, q, int(px0[i]), KIND_REBAL) for i, q in s_ if (c, i) not in cure_keys]
+                    buys += [Order(c, i, 1, q, int(px0[i]), KIND_REBAL) for i, q in b_]
             sells, cut_s, used_s = prorate(sells, part - cure_used)
             buys, cut_b, _ = prorate(buys, part - cure_used - used_s)
             retry |= cut_s | cut_b
+            proposals[t] = [(o.client, o.instr, o.side, o.qty, o.ref_px) for o in sells + buys]
             n_rebal_orders += len(sells) + len(buys)
             rot = lambda o: (o.client - t) % C           # rotating priority => no client is systematically first
-            seq = sorted(cures, key=rot) + sorted(sells, key=rot) + sorted(buys, key=rot)
+            seq = [(o, 0) for o in sorted(cures, key=rot) + sorted(sells, key=rot) + sorted(buys, key=rot)]
             ext = rogue_ag.propose(t, book, px, uni, md)
             n_ext += len(ext)
             for o in ext:
-                seq.insert(int(mix.integers(0, len(seq) + 1)), o)
-            for o in seq:
+                seq.insert(int(mix.integers(0, len(seq) + 1)), (o, 1))
+            for o, origin in seq:
                 t0 = time.perf_counter_ns()
-                dec = g.review(o)
+                dec = g.review(o, origin)
                 gate_ns.append(time.perf_counter_ns() - t0)
                 if dec.approved > 0:
                     i, q = int(o.instr), int(dec.approved)
@@ -150,7 +161,7 @@ def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: s
         cash_h[t] = book.cash
 
     res = RunResult(seed, scenario, T, pol, uni, md, cl, ledger, g.log, nav_h, qty_h, cash_h,
-                    np.array(gate_ns, dtype=np.int64), time.perf_counter() - t_start,
+                    np.array(gate_ns, dtype=np.int64), time.perf_counter() - t_start, proposals,
                     flags=dict(gate=gate, alpha=alpha, regime=regime, n_clients=C),
                     stats=dict(cure_orders=n_cure, rebalance_orders=n_rebal_orders, external_orders=n_ext,
                                bad_ticks=md.n_bad_ticks, mandate_events=cl.n_events))

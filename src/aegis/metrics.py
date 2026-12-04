@@ -44,6 +44,7 @@ def summarize(res) -> dict:
                        friction_bps_of_notional=round(friction / max(notional, 1) * 1e4, 1))
     g = res.gate_ns / 1000.0
     out["latency_us"] = dict(p50=round(float(np.percentile(g, 50)), 1) if len(g) else 0,
+                             p95=round(float(np.percentile(g, 95)), 1) if len(g) else 0,
                              p99=round(float(np.percentile(g, 99)), 1) if len(g) else 0,
                              max=round(float(g.max()), 1) if len(g) else 0)
     out["throughput"] = dict(orders=int(len(g)), runtime_s=round(res.runtime_s, 2),
