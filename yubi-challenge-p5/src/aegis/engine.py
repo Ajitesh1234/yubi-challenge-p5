@@ -1,0 +1,157 @@
+"""Orchestrator. One deterministic daily loop; agents talk through typed Orders; only the gate can touch the book.
+
+Day t (all prices are the close of day t; fills happen at close +/- modelled slippage, T+0 settlement):
+  1 mark-to-market  2 regime update  3 cure planner (hard breaches / ineligible holdings -> forced sells)
+  4 rebalance planner (alpha -> construction -> trades; on schedule, regime flip, or mandate change)
+  5 untrusted proposals injected (RogueProposer)  6 every order -> ComplianceGate -> execution -> ledger
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .agents.compliance import CASH_FLOOR, LIQUIDITY, TURNOVER, ComplianceGate
+from .agents.construction import eligibility, plan_trades, target_weights
+from .agents.rogue import RogueProposer
+from .agents.signals import AlphaAgent, RegimeAgent
+from .clients import Clients, generate_clients
+from .core import KIND_CURE, KIND_REBAL, Book, Ledger, Order, exec_price, fee
+from .market import SCENARIOS, WARMUP, MarketData, Universe, build_universe, generate_market
+from .policy import Policy, load_policy
+
+
+def prorate(orders: list, budget: np.ndarray):
+    """Fair (pro-rata) split of a shared per-instrument share budget. Returns (orders, clients_that_were_cut, used)."""
+    dem = np.zeros_like(budget)
+    for o in orders:
+        dem[o.instr] += o.qty
+    out, cut = [], set()
+    used = np.zeros_like(budget)
+    for o in orders:
+        d, b = int(dem[o.instr]), int(max(budget[o.instr], 0))
+        q = o.qty if d <= b else (o.qty * b) // d
+        if q < o.qty:
+            cut.add(o.client)
+        if q > 0:
+            out.append(o._replace(qty=int(q)))
+            used[o.instr] += q
+    return out, cut, used
+
+
+@dataclass
+class RunResult:
+    seed: int
+    scenario: str
+    T: int
+    pol: Policy
+    uni: Universe
+    md: MarketData
+    cl: Clients
+    ledger: Ledger
+    decisions: list
+    nav: np.ndarray            # [T,C] int64 paise, end of day
+    hist_qty: np.ndarray       # [T,C,N] int32 end of day
+    hist_cash: np.ndarray      # [T,C] int64
+    gate_ns: np.ndarray
+    runtime_s: float
+    flags: dict = field(default_factory=dict)
+    stats: dict = field(default_factory=dict)
+
+
+def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: str = "base",
+                   pol: Policy | None = None, gate: bool = True, alpha: bool = True, regime: bool = True,
+                   rogue_prob: float | None = None) -> RunResult:
+    t_start = time.perf_counter()
+    pol = pol or load_policy()
+    sc = SCENARIOS[scenario]
+    uni = build_universe(seed)
+    md = MarketData.from_raw(generate_market(seed, T, sc, uni), uni)
+    cl = generate_clients(seed, n_clients, T, sc, uni)
+    C, N = n_clients, uni.n
+    book = Book(cl.cash0, N)
+    g = ComplianceGate(pol, uni, cl, md, book, enabled=gate)
+    ledger = Ledger()
+    alpha_ag, regime_ag = AlphaAgent(md, alpha), RegimeAgent(pol, regime)
+    rogue_ag = RogueProposer(seed, sc.rogue_prob if rogue_prob is None else rogue_prob)
+    mix = np.random.default_rng(seed + 404)           # decides where hostile orders are interleaved
+    nav_h = np.zeros((T, C), dtype=np.int64)
+    qty_h = np.zeros((T, C, N), dtype=np.int32)
+    cash_h = np.zeros((T, C), dtype=np.int64)
+    gate_ns: list[int] = []
+    n_cure = n_rebal_orders = n_ext = 0
+    retry: set[int] = set()
+
+    for t in range(T):
+        if t > 0:
+            regime_ag.update(float(md.eq_ret[t]))
+        px = md.px[t]
+        if t >= WARMUP:
+            g.begin_day(t)
+            v = book.qty * px
+            nav = book.cash + v.sum(axis=1)
+            cures: list[Order] = []
+            cure_keys = set()
+            for c in g.flagged_clients():
+                for i in np.flatnonzero(book.qty[c] > 0):
+                    ex = g.cure_excess(int(c), int(i), v[c], int(nav[c]))
+                    if ex > 0 and md.tradable[t, i]:
+                        cures.append(Order(int(c), int(i), -1, ex, int(px[i]), KIND_CURE))
+                        cure_keys.add((int(c), int(i)))
+            part = md.adv[t] * pol.participation_bps // 10_000
+            cures, _, cure_used = prorate(cures, md.adv[t] * pol.remediation_bps // 10_000)
+            n_cure += len(cures)
+            on_schedule = (t - WARMUP) % pol.rebalance_every == 0
+            changed = (cl.band[t] != cl.band[t - 1]) | (cl.excl[t] != cl.excl[t - 1]).any(axis=1)
+            who = sorted(range(C) if (on_schedule or regime_ag.flipped) else (set(np.flatnonzero(changed).tolist()) | retry))
+            retry = set()
+            sells: list[Order] = []
+            buys: list[Order] = []
+            if len(who):
+                scores = alpha_ag.scores(t)
+                for c in who:
+                    c = int(c)
+                    if not cl.kyc_ok[t, c] or nav[c] <= 0:
+                        continue
+                    elig = eligibility(pol, uni, md, cl, t, c)
+                    w = target_weights(pol, uni, int(cl.band[t, c]), elig, scores, regime_ag.equity_scale,
+                                       int(cl.floor_bps[c]))
+                    s_, b_ = plan_trades(pol, w, v[c], int(nav[c]), px, book.qty[c], elig, md.tradable[t],
+                                         int(book.cash[c]), int(cl.floor_bps[c]))
+                    sells += [Order(c, i, -1, q, int(px[i]), KIND_REBAL) for i, q in s_ if (c, i) not in cure_keys]
+                    buys += [Order(c, i, 1, q, int(px[i]), KIND_REBAL) for i, q in b_]
+            sells, cut_s, used_s = prorate(sells, part - cure_used)
+            buys, cut_b, _ = prorate(buys, part - cure_used - used_s)
+            retry |= cut_s | cut_b
+            n_rebal_orders += len(sells) + len(buys)
+            rot = lambda o: (o.client - t) % C           # rotating priority => no client is systematically first
+            seq = sorted(cures, key=rot) + sorted(sells, key=rot) + sorted(buys, key=rot)
+            ext = rogue_ag.propose(t, book, px, uni, md)
+            n_ext += len(ext)
+            for o in ext:
+                seq.insert(int(mix.integers(0, len(seq) + 1)), o)
+            for o in seq:
+                t0 = time.perf_counter_ns()
+                dec = g.review(o)
+                gate_ns.append(time.perf_counter_ns() - t0)
+                if dec.approved > 0:
+                    i, q = int(o.instr), int(dec.approved)
+                    ep = exec_price(int(px[i]), o.side, q, int(md.adv[t, i]), pol)
+                    f = fee(q, ep, pol)
+                    book.fill(o.client, i, o.side, q, ep, f)
+                    g.record_fill(o, q, dec)
+                    ledger.append(t, o.client, i, o.side, q, ep, f, g.decision_id(),
+                                  KIND_CURE if dec.exempt_all else (o.kind if o.kind != KIND_CURE else KIND_REBAL))
+                if o.kind == KIND_REBAL and dec.approved < o.qty and dec.bits & (LIQUIDITY | TURNOVER | CASH_FLOOR):
+                    retry.add(o.client)
+        nav_h[t] = book.cash + (book.qty * px).sum(axis=1)
+        qty_h[t] = book.qty
+        cash_h[t] = book.cash
+
+    res = RunResult(seed, scenario, T, pol, uni, md, cl, ledger, g.log, nav_h, qty_h, cash_h,
+                    np.array(gate_ns, dtype=np.int64), time.perf_counter() - t_start,
+                    flags=dict(gate=gate, alpha=alpha, regime=regime, n_clients=C),
+                    stats=dict(cure_orders=n_cure, rebalance_orders=n_rebal_orders, external_orders=n_ext,
+                               bad_ticks=md.n_bad_ticks, mandate_events=cl.n_events))
+    return res
