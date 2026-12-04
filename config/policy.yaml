@@ -1,0 +1,37 @@
+# Aegis compliance policy. Every limit is data, not code: change a number, re-run, done.
+# All ratios are in basis points (bps) of client NAV. Money is integer paise.
+version: "2026.12.1"
+global:
+  turnover_cap_bps: 3000            # max traded notional per client per day (cures exempt)
+  participation_bps: 500            # book-wide max share of an instrument's ADV per day
+  remediation_participation_bps: 1500  # higher budget for forced cure sells
+  fat_finger_bps: 1000              # order reference price must be within 10% of last close
+  min_order_paise: 1000000          # Rs 10,000 minimum rebalance order
+  rebalance_every_days: 10
+  drift_trigger_bps: 300            # ignore deltas smaller than 3% of NAV
+  soft_ratio_pct: 85                # construction aims at 85% of any hard cap
+  gate_margin_bps: 25               # gate approves only up to (cap - margin): absorbs same-day friction
+  cash_buffer_bps: 200              # construction keeps floor + 2% in cash
+  fee_bps: 5
+  base_slip_bps: 2
+  impact_bps_per_adv_pct: 4         # extra slippage per 1% of ADV traded
+  stress_vol_bps: 150               # daily equity-index vol that flips regime to STRESS
+  calm_vol_bps: 110                 # ... and back to CALM
+  equity_stress_scale_pct: 50       # equity target is halved in STRESS
+  single_name_exempt_classes: [GILT, LIQ]
+bands:
+  1: {name: Conservative, max_risk_rating: 2, single_cap_bps: 1500, sector_cap_bps: 5000,
+      class_cap_bps: {EQ: 0,    CORP: 3500, GILT: 10000, GOLD: 0,    LIQ: 10000},
+      saa_bps:       {EQ: 0,    CORP: 2500, GILT: 4500,  GOLD: 0,    LIQ: 3000}}
+  2: {name: Mod-Conservative, max_risk_rating: 3, single_cap_bps: 1200, sector_cap_bps: 1500,
+      class_cap_bps: {EQ: 2500, CORP: 3500, GILT: 8000,  GOLD: 1000, LIQ: 10000},
+      saa_bps:       {EQ: 1500, CORP: 2500, GILT: 3500,  GOLD: 500,  LIQ: 2000}}
+  3: {name: Balanced, max_risk_rating: 4, single_cap_bps: 1000, sector_cap_bps: 2000,
+      class_cap_bps: {EQ: 5000, CORP: 3000, GILT: 6000,  GOLD: 1500, LIQ: 10000},
+      saa_bps:       {EQ: 3800, CORP: 2000, GILT: 2200,  GOLD: 800,  LIQ: 1200}}
+  4: {name: Growth, max_risk_rating: 5, single_cap_bps: 800, sector_cap_bps: 2500,
+      class_cap_bps: {EQ: 7500, CORP: 2500, GILT: 4000,  GOLD: 1500, LIQ: 10000},
+      saa_bps:       {EQ: 5800, CORP: 1500, GILT: 1200,  GOLD: 800,  LIQ: 700}}
+  5: {name: Aggressive, max_risk_rating: 5, single_cap_bps: 700, sector_cap_bps: 3000,
+      class_cap_bps: {EQ: 9000, CORP: 2000, GILT: 2500,  GOLD: 2000, LIQ: 10000},
+      saa_bps:       {EQ: 7500, CORP: 800,  GILT: 500,   GOLD: 800,  LIQ: 400}}
