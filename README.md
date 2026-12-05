@@ -1,6 +1,6 @@
 # Aegis: autonomous portfolio management with a provable compliance gate
 Yubi Engineering Campus Challenge, **Problem 5: Autonomous Portfolio Management System**.
-50 client accounts, 504 simulated trading days, several cooperating agents, zero compliance breaches.
+50 client accounts, 504 simulated trading days, several cooperating agents, zero active compliance breaches (market-induced exceedances are tracked separately and cured within 2 tradable days).
 
 ## Run it (one command)
 ```bash
