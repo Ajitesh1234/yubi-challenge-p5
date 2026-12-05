@@ -334,3 +334,79 @@ def test_demo_reports_separate_execution_and_sla_verdicts(tmp_path, capsys):
     for r in res["runs"]:
         assert "exec_invariants_ok" in r["audit"] and "cure_sla_ok" in r["audit"] and len(r["ledger_head_sha256"]) == 64
     assert cli.main(["verify", "--dir", str(tmp_path)]) == 0
+
+
+# =============================================================== cure scope: no unrelated-violation loophole
+from aegis.agents.auditor import cure_events, cure_scope  # noqa: E402
+
+
+def test_preemptive_early_warning_cure_cannot_worsen_an_unrelated_existing_violation():
+    """A cure that cures nothing currently violated (early warning only) gets NO relaxation of the strict rule."""
+    pol, uni, md, cl, book, gate, x = violating_world()          # X is an ACTUAL violation (15% vs 10% cap)
+    px = md.px[T0]
+    z = next(j for j in range(uni.n) if uni.cls[j] == 0 and md.buy_ok[T0, j] and md.rating[T0, j] <= 4
+             and uni.sector[j] != uni.sector[x] and not cl.restricted[0, j] and not cl.excl[T0, 0, uni.sector[j]])
+    base = int(book.cash[0]) + int(book.qty[0, x]) * int(px[x])
+    book.qty[0, z] = int(0.099 * base / 0.901) // int(px[z])     # Z sits in the early-warning band (9.75% .. 10%)
+    v = book.qty[0] * px
+    nav = int(book.cash[0] + v.sum())
+    assert 0.0975 < v[z] / nav < 0.10 and ("S", z) not in gate._items(v, nav, int(book.cash[0]), 0, 2)
+    assert gate.cure_excess(0, z, v, nav) > 0                      # an entitled (pre-emptive) cure exists...
+    d = gate.review(Order(0, z, -1, 50, int(px[z]), KIND_CURE))
+    assert d.approved == 0 and d.bits & SINGLE_NAME                # ...but it may not worsen X, even by friction
+    # contrast: with NO existing violation the same pre-emptive cure is allowed and exempt
+    book.qty[0, x] = int(0.05 * base) // int(px[x])
+    d2 = gate.review(Order(0, z, -1, 50, int(px[z]), KIND_CURE))
+    assert d2.approved > 0 and d2.exempt_all
+
+
+def test_cure_scope_rules():
+    keys = {("S", 3)}
+    assert cure_scope(KIND_CURE, -1, keys, False, False, 3, 1, 0) == {("S", 3), ("K", 0), ("C",), ("X", 1)}  # actual violation
+    assert cure_scope(KIND_CURE, -1, set(), True, False, 3, 1, 0) is not None                                # unsuitable
+    assert cure_scope(KIND_CURE, -1, set(), False, True, 3, 1, 0) is not None                                # excluded
+    assert cure_scope(KIND_CURE, -1, {("S", 9)}, False, False, 3, 1, 0) is None     # violation elsewhere: strict
+    assert cure_scope(KIND_CURE, -1, set(), False, False, 3, 1, 0) is None          # pre-emptive only: strict
+    assert cure_scope(KIND_CURE, 1, keys, True, True, 3, 1, 0) is None              # a cure-labelled BUY: strict
+    assert cure_scope(KIND_REBAL, -1, keys, True, True, 3, 1, 0) is None            # ordinary fill: strict
+
+
+def test_auditor_flags_a_cure_labelled_buy(clean):
+    i = int(np.flatnonzero(clean.uni.cls == 2)[0])
+    px = int(clean.md.px[100, i])
+    a = _inject(clean, [(100, 2, i, 1, 3, px, 1, 0, KIND_CURE)])
+    assert a["bogus_cures"] > 0 and not a["ok"]
+
+
+# =============================================================== cure SLA: pauses, open events, back-to-back events
+def _m(rows):
+    return np.array(rows, dtype=bool)
+
+
+def test_cure_events_basic_pause_open_and_back_to_back():
+    T = 8
+    a = np.zeros((T, 2), dtype=bool); a[1:3, 0] = True                          # a 2-day event
+    assert cure_events({"k": a}, {}) == ([2], [2], [])
+    b = np.zeros((T, 2), dtype=bool); b[1:5, 0] = True                          # 4 raw days...
+    pz = np.zeros((T, 2), dtype=bool); pz[2:4, 0] = True                        # ...of which 2 are halted (paused)
+    raw, adj, op = cure_events({"k": b}, {"k": pz})
+    assert raw == [4] and adj == [2] and op == []
+    c = np.zeros((T, 2), dtype=bool); c[5:, 1] = True                           # still open at the horizon
+    raw, adj, op = cure_events({"k": c}, {})
+    assert raw == [3] and adj == [3] and op == [3]                              # never silently dropped
+    pz_all = c.copy()                                                           # open AND halted the whole time
+    raw, adj, op = cure_events({"k": c}, {"k": pz_all})
+    assert raw == [3] and adj == [0] and op == [0]
+    d = np.zeros((T, 2), dtype=bool); d[1, 0] = d[3, 0] = True                  # two events, one clean day between
+    assert sorted(cure_events({"k": d}, {})[0]) == [1, 1]
+    two = {"k1": a, "k2": a.copy()}                                             # same days, two kinds: two events
+    assert len(cure_events(two, {})[0]) == 2
+
+
+def test_position_halted_until_the_end_is_an_open_event_with_a_paused_clock():
+    r = run(cl_hook=downgrade_at(D), raw_hook=lambda raw: raw.halted.__setitem__((slice(D, None), slice(None)), True))
+    a = audit(r)
+    assert a["exec_invariants_ok"]                                              # nothing could trade, nothing broke
+    assert a["open_events_at_end"] >= 1 and a["halt_blocked_client_days"] > 0
+    assert a["max_cure_latency_raw_days"] >= 100 and a["max_cure_latency_days"] <= a["cure_sla_days"]
+    assert a["cure_sla_ok"]                                                     # the clock was paused, and it is reported

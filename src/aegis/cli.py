@@ -51,7 +51,8 @@ def export_evidence(out: pathlib.Path, tag: str, res) -> None:
 
 def _record(name, res, aud, summ, clients, days):
     ext = collections.Counter(d[8] for d in res.decisions if d[10] == 1)
-    return dict(name=name, scenario=res.scenario, seed=res.seed, flags=res.flags, audit=aud,
+    return dict(name=name, scenario=res.scenario, seed=res.seed, flags=res.flags,
+                audit={k: v for k, v in aud.items() if k != "eod_daily"},
                 params=dict(seed=res.seed, scenario=res.scenario, clients=clients, days=days,
                             policy_version=res.pol.version, policy_sha256=res.pol.digest_full),
                 ledger_head_sha256=res.ledger.hexhead(),
@@ -80,7 +81,7 @@ def cmd_demo(args) -> int:
         rec = _record(name, res, aud, summ, args.clients, args.days)
         recs.append(rec)
         if scenario == "all" and kw.get("gate", True):
-            keep["stress"] = res
+            keep["stress"] = (res, aud)
         print(_line(rec, expect_clean))
         if expect_clean and not aud["exec_invariants_ok"]:
             failed = True
@@ -99,11 +100,11 @@ def cmd_demo(args) -> int:
 
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    export_evidence(out, "stress_seed11", keep["stress"])
+    export_evidence(out, "stress_seed11", keep["stress"][0])
     (out / "results.json").write_text(json.dumps(_clean(
         dict(policy=dict(version=pol.version, sha256=pol.digest_full), runs=[{k: v for k, v in r.items() if k != "curve"}
                                                                            for r in recs])), indent=1, allow_nan=False))
-    write_html(out / "report.html", pol, recs)
+    write_html(out / "report.html", pol, recs, keep["stress"])
     main = recs[4]
     print(f"\nHostile orders in the stress run: {main['hostile_orders']}  (benign ones may be approved)")
     ab = recs[5]["audit"]

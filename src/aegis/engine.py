@@ -1,9 +1,15 @@
 """Orchestrator. One deterministic daily loop; agents talk through typed Orders; only the gate can touch the book.
 
-Day t (all prices are the close of day t; fills happen at close +/- modelled slippage, T+0 settlement):
-  1 mark-to-market  2 regime update  3 cure planner (hard breaches / ineligible holdings -> forced sells)
-  4 rebalance planner (alpha -> construction -> trades; on schedule, regime flip, or mandate change)
-  5 untrusted proposals injected (RogueProposer)  6 every order -> ComplianceGate -> execution -> ledger
+Timeline of day t (explicit information and execution model):
+  pre-open   Planners see MARKET data through the close of day t-1 only (prices, halts, buy-bans, ADV, holdings and NAV
+             marked at t-1) plus REFERENCE data effective at the day-t open (mandates, KYC, exclusions, client bans,
+             issuer ratings). Alpha and regime read history through t-1. The cure planner flags breaches from the t-1
+             marks (or ineligibility from reference data) and sizes its sells from the t-1 marks.
+  session    Every order (rebalance, cure, untrusted) goes through the ComplianceGate, which evaluates the EXECUTION-time
+             state (day-t price, halt, liquidity) and fills at day t's price with modelled fees and slippage.
+  close t    Positions are marked at day t's close. A breach that first appears here is queued for day t+1; it is never
+             remediated at the same close that revealed it. Passive exceedances are therefore possible for at most the
+             cure latency and are audited against the cure SLA (separately from execution invariants).
 """
 from __future__ import annotations
 

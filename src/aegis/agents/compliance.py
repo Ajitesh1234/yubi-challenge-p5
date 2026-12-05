@@ -208,7 +208,12 @@ class ComplianceGate:
             # deadlock whenever two violations coexist, because every trade shrinks NAV).
             touched = None
             if exempt:
-                touched = {("S", i), ("K", k), ("C",)} | ({("X", sec)} if sec >= 0 else set())
+                scope = {("S", i), ("K", k), ("C",)} | ({("X", sec)} if sec >= 0 else set())
+                ineligible = bool(self.md.rating[t, i] > pol.max_rating[b]) or (sec >= 0 and bool(cl.excl[t, c, sec]))
+                if ineligible or any(key in pre for key in scope):
+                    touched = scope        # an ACTUAL violation / ineligibility is being cured: relaxed scope
+                # else: a pre-emptive (early-warning-only) cure cures nothing that is currently violated, so it gets
+                # no relaxation: it may not worsen ANY existing violation, related or not (touched stays None).
             if q1 > 0:
                 nb = self._worsened_by(c, i, -1, q1, v, nav, cash, pre, b, touched)
                 if nb:

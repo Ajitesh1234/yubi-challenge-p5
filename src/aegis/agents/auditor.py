@@ -26,7 +26,8 @@ _KEYS = ("n_fills", "chain_ok", "reconcile_ok", "unauthorized_fills", "decision_
          "duplicate_decisions", "approved_without_fill", "price_recompute_mismatches", "malformed_rows",
          "unsuitable_trades", "trade_breaches", "worsened_breaches", "short_sells", "turnover_breaches",
          "bogus_cures", "liquidity_breaches", "price_breaches", "active_breaches", "eod_client_days", "cure_events",
-         "max_cure_latency_days", "mean_cure_latency_days", "clients_affected")
+         "max_cure_latency_days", "mean_cure_latency_days", "clients_affected", "open_events_at_end",
+         "max_open_age_days", "halt_blocked_client_days", "max_cure_latency_raw_days")
 
 
 def _failed(msg: str, **extra) -> dict:
@@ -78,6 +79,36 @@ def _severities(pol, uni, cl, sec_members, cls_members, notexempt, qrow, px, cas
         if cv * 10_000 > capk * nav:
             out[("K", k)] = Fraction(cv * 10_000 - capk * nav, nav)
     return out, v, nav
+
+
+def cure_scope(kind, side, pre_keys, unsuit, excluded, i, sec, kc):
+    """Severity-check scope of a fill. None = every violation (ordinary fills, pre-emptive cures, mislabelled cures).
+    A genuine cure (a SELL of an ineligible position or of one in actual violation) is judged on the groups it trades."""
+    if kind != KIND_CURE or side >= 0:
+        return None
+    full = {("S", i), ("K", kc), ("C",)} | ({("X", sec)} if sec >= 0 else set())
+    return full if (unsuit or excluded or any(k in pre_keys for k in full)) else None
+
+
+def cure_events(kinds: dict, pauses: dict):
+    """kinds/pauses: name -> bool [T, C]. An event = one uninterrupted exceedance of one kind for one client.
+    Returns (raw lengths, adjusted lengths, adjusted ages of events STILL OPEN at the horizon). Paused days (the
+    offending positions cannot be traded: halted / bad tick) stop the adjusted clock but not the raw one."""
+    raw_ev, adj_ev, open_adj = [], [], []
+    for name, m in kinds.items():
+        pz = pauses.get(name)
+        run_r, run_a = np.zeros(m.shape[1], dtype=np.int64), np.zeros(m.shape[1], dtype=np.int64)
+        for t_i, row in enumerate(m):
+            ended = (run_r > 0) & ~row
+            raw_ev += run_r[ended].tolist()
+            adj_ev += run_a[ended].tolist()
+            run_r = np.where(row, run_r + 1, 0)
+            run_a = np.where(row, run_a + (1 if pz is None else (~pz[t_i]).astype(np.int64)), 0)
+        still = run_r > 0
+        raw_ev += run_r[still].tolist()
+        adj_ev += run_a[still].tolist()
+        open_adj += run_a[still].tolist()
+    return raw_ev, adj_ev, open_adj
 
 
 def _audit(res) -> dict:
@@ -173,6 +204,8 @@ def _audit(res) -> dict:
         if side > 0:
             if (not md.buy_ok[t, i]) or (not cl.kyc_ok[t, c]) or unsuit or excluded or cl.restricted[c, i]:
                 cnt["unsuitable_trades"] += 1
+            if kind == KIND_CURE:                          # a cure can only ever be a SELL
+                cnt["bogus_cures"] += 1
         elif kind == KIND_CURE:       # a cure must be genuine: pre-trade the position was ineligible or past early-warning
             single = bool(notexempt[i]) and int(v0[i]) * 10_000 > (int(pol.single_cap[b]) - mrg) * nav0
             secb = sec >= 0 and int(v0[sec_members[sec]].sum()) * 10_000 > (int(pol.sector_cap[b]) - mrg) * nav0
@@ -191,9 +224,7 @@ def _audit(res) -> dict:
                 cnt["turnover_breaches"] += 1
         # exact severity comparison, pre vs post, per constraint. Ordinary fills: every violation. Genuine cures: the
         # violations of the groups they trade (others move by execution friction alone, which cannot be avoided).
-        scope = None
-        if kind == KIND_CURE:
-            scope = {("S", i), ("K", kc), ("C",)} | ({("X", sec)} if sec >= 0 else set())
+        scope = cure_scope(kind, side, pre.keys(), unsuit, excluded, i, sec, kc)
         if any(sev > pre.get(key, 0) for key, sev in post.items() if scope is None or key in scope):
             cnt["worsened_breaches"] += 1
         if side > 0:                  # a buy may not leave ANY limit touching its own instrument breached, even if it was before
@@ -231,28 +262,30 @@ def _audit(res) -> dict:
         anyv |= m
     out["eod_exceedances"] = {k: int(m.sum()) for k, m in kinds.items()}
     out["eod_client_days"] = int(anyv.sum())
-    # A position that is halted / has a bad tick cannot be sold: those days PAUSE the remediation clock (they are still
-    # counted in the raw latency and reported separately as halt_blocked_client_days).
+    # A position that is halted / has a bad tick cannot be sold: days on which NONE of the offending positions is
+    # tradable PAUSE the remediation clock (still counted in the raw latency, reported as halt_blocked_client_days).
     tr = md.tradable[sl][:, None, :]
-    pauses = {"unsuitable": e_unsuit & ~(held & (md.rating[sl][:, None, :] > pol.max_rating[b][:, :, None]) & tr).any(axis=2),
-              "excluded": e_excl & ~(held & (sec_of >= 0)[None, None, :] & cl.excl[sl][:, :, sec_c] & tr).any(axis=2)}
-    out["halt_blocked_client_days"] = int(sum(int(m.sum()) for m in pauses.values()))
-    raw_ev, adj_ev = [], []                         # one event = one uninterrupted exceedance of one kind for one client
-    for name, m in kinds.items():
-        pz = pauses.get(name)
-        run_r, run_a = np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int64)
-        for t_i, row in enumerate(m):
-            ended = (run_r > 0) & ~row
-            raw_ev += run_r[ended].tolist()
-            adj_ev += run_a[ended].tolist()
-            run_r = np.where(row, run_r + 1, 0)
-            run_a = np.where(row, run_a + (1 if pz is None else (~pz[t_i]).astype(np.int64)), 0)
-        raw_ev += run_r[run_r > 0].tolist()
-        adj_ev += run_a[run_r > 0].tolist()
+    sec_viol = (V @ sec_oh) * 10_000 > pol.sector_cap[b][:, :, None] * nav[:, :, None]
+    cls_viol = (V @ cls_oh) * 10_000 > pol.class_cap[b] * nav[:, :, None]
+    offenders = {
+        "unsuitable": held & (md.rating[sl][:, None, :] > pol.max_rating[b][:, :, None]),
+        "excluded": held & (sec_of >= 0)[None, None, :] & cl.excl[sl][:, :, sec_c],
+        "single_name": held & (~pol.exempt[cls_of])[None, None, :] &
+                       (V * 10_000 > pol.single_cap[b][:, :, None] * nav[:, :, None]),
+        "sector": held & (sec_of >= 0)[None, None, :] & sec_viol[:, :, sec_c],
+        "class_cap": held & cls_viol[:, :, cls_of],
+        "cash_floor": held & (cls_of == 4)[None, None, :],        # shortfall is cured by selling the liquid fund
+    }
+    pauses = {name: kinds[name] & ~(off & tr).any(axis=2) for name, off in offenders.items()}
+    out["halt_blocked_client_days"] = int(np.any(np.stack(list(pauses.values())), axis=0).sum())
+    raw_ev, adj_ev, open_adj = cure_events(kinds, pauses)
     out["cure_events"] = len(raw_ev)
     out["max_cure_latency_raw_days"] = int(max(raw_ev)) if raw_ev else 0
     out["max_cure_latency_days"] = int(max(adj_ev)) if adj_ev else 0
     out["mean_cure_latency_days"] = round(float(np.mean(adj_ev)), 2) if adj_ev else 0.0
+    out["open_events_at_end"] = len(open_adj)                 # unresolved at the horizon (never silently dropped)
+    out["max_open_age_days"] = int(max(open_adj)) if open_adj else 0
+    out["eod_daily"] = anyv.sum(axis=1).tolist()
     out["clients_affected"] = int(anyv.any(axis=0).sum())
 
     active = sum(cnt[k] for k in ("unsuitable_trades", "trade_breaches", "worsened_breaches", "short_sells",
@@ -263,6 +296,6 @@ def _audit(res) -> dict:
                  and out["approved_without_fill"] == 0 and cnt["price_recompute_mismatches"] == 0)
     out["exec_invariants_ok"] = bool(integrity and active == 0)
     out["cure_sla_days"] = CURE_SLA_DAYS
-    out["cure_sla_ok"] = bool(out["max_cure_latency_days"] <= CURE_SLA_DAYS)
+    out["cure_sla_ok"] = bool(out["max_cure_latency_days"] <= CURE_SLA_DAYS and out["max_open_age_days"] <= CURE_SLA_DAYS)
     out["ok"] = out["exec_invariants_ok"]
     return out

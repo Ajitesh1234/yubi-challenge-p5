@@ -2,12 +2,12 @@
 Yubi Engineering Campus Challenge, **Problem 5: Autonomous Portfolio Management System**.
 50 client accounts, 504 simulated trading days, several cooperating agents, zero compliance breaches.
 
-## Run it (one command, about 30 seconds)
+## Run it (one command, under a minute)
 ```bash
 make run            # docker build + run, writes reports/results.json and reports/report.html
 ```
 Without Docker (Windows, macOS, Linux): `pip install --require-hashes -r requirements.txt -r requirements-dev.txt && make run-local` (or `PYTHONPATH=src python -m aegis demo`).
-Tests: `make test` (78 tests, about 20 s). Scale benchmark: `make bench` (writes `reports/bench.txt`). Ledger check: `make verify`.
+Tests: `make test` (83 tests, about 30 s). Scale benchmark: `make bench` (writes `reports/bench.txt`). Ledger check: `make verify`.
 Exit codes: `0` all good, `1` an execution invariant was broken, `2` only the passive cure SLA was missed.
 
 ## How it works (plain words)
@@ -26,6 +26,7 @@ Exit codes: `0` all good, `1` an execution invariant was broken, `2` only the pa
 ```
 * **Timing is causal:** planners (alpha, regime, construction, cure) see market data through the previous close plus reference data effective at the open (mandates, KYC, ratings); fills happen at day t's price; the gate checks the execution-time state. A breach first seen at a close is cured the next day.
 * **No fill may worsen any violation** (exact integer severity, fees and slippage included). Genuine cures are judged on the violations they trade, because a strict global rule would deadlock when two violations coexist.
+* **Cures:** a genuine cure (sell of an ineligible position or one in actual violation) is judged on the violations it trades; a pre-emptive early-warning cure gets no relaxation; the gate re-derives entitlement, so labels are not trusted.
 * **Two verdicts:** execution invariants (what the system did) and cure SLA (market-induced exceedances cured within 2 tradable days; a halted position pauses the clock).
 * **Policy is data:** `config/policy.yaml`. Change a limit, re-run, the guarantees still hold.
 * **Money is integer paise.** No floats on the money path.
@@ -39,7 +40,7 @@ src/aegis/   policy.py market.py clients.py core.py engine.py metrics.py report.
 src/aegis/agents/   signals.py construction.py compliance.py rogue.py auditor.py
 tests/       test_gate.py (unit + property)  test_system.py (end-to-end invariants, determinism, faults, live policy change)
              test_attacks.py (one controlled attack per invariant)  test_hardening.py (severity, timeline, audit validation, policy, CLI/evidence)
-reports/     results.json  report.html  bench.txt  ledger_/decisions_stress_seed11.csv.gz (replayable evidence)
+reports/     results.json  report.html (audit dashboard)  bench.txt  ledger_/decisions_stress_seed11.csv.gz (replayable evidence)
 ```
 ## Useful commands
 ```bash
