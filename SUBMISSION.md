@@ -1,8 +1,11 @@
 # Problem 5: Autonomous Portfolio Management System
 **Candidate Name:** Ajitesh Mohapatra
+
 **Institution & Roll Identifier:** VIT Amaravati | 23BCB7178
+
 **GitHub Repository Link:** https://github.com/Ajitesh1234/yubi-challenge-p5
-**Target Commit Hash:** [SHA]
+
+**Target Commit Hash:** 45d55193a53aa1cfbac19de288e9538673778fc8 (code commit; last commit only adds this line)
 
 ## 1. Problem Definition
 Run 50 client mandates for two simulated years with cooperating agents: zero compliance breaches and zero unsuitable trades, even when an agent misbehaves (bug, prompt injection) or markets break.
