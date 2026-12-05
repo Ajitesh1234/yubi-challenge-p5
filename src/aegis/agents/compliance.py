@@ -56,9 +56,10 @@ class ComplianceGate:
         v = self.book.qty[c] * self.px
         return v, int(self.book.cash[c]) + int(v.sum())
 
-    def flagged_clients(self) -> np.ndarray:
+    def flagged_clients(self, px_row=None) -> np.ndarray:
         """Vectorised pre-filter: which clients have ANY hard-limit breach / ineligible holding right now."""
-        pol, t, px, cl, uni = self.pol, self.t, self.px, self.cl, self.uni
+        pol, t, cl, uni = self.pol, self.t, self.cl, self.uni
+        px = self.px if px_row is None else px_row
         q = self.book.qty
         v = q * px
         nav = self.book.cash + v.sum(axis=1)
@@ -74,14 +75,14 @@ class ComplianceGate:
         cash = self.book.cash * 10_000 < (cl.floor_bps + m) * nav
         return np.flatnonzero(inel.any(1) | single.any(1) | sec.any(1) | cls.any(1) | cash)
 
-    def cure_excess(self, c: int, i: int, v: np.ndarray, nav: int) -> int:
+    def cure_excess(self, c: int, i: int, v: np.ndarray, nav: int, px_row=None) -> int:
         """Shares of instrument i that MUST be sold to cure a hard breach / ineligibility (0 if none). Single source of
         truth for both the cure planner and the gate's turnover-exemption entitlement."""
         held = int(self.book.qty[c, i])
         if held <= 0:
             return 0
         pol, t, uni = self.pol, self.t, self.uni
-        b, px, val = int(self.cl.band[t, c]) - 1, int(self.px[i]), int(v[i])
+        b, px, val = int(self.cl.band[t, c]) - 1, int((self.px if px_row is None else px_row)[i]), int(v[i])
         sec, k = int(uni.sector[i]), int(uni.cls[i])
         if self.md.rating[t, i] > pol.max_rating[b] or (sec >= 0 and self.cl.excl[t, c, sec]):
             return held                                    # unsuitable / excluded: exit entirely
@@ -103,27 +104,46 @@ class ComplianceGate:
                 need = max(need, (fl + pol.cash_buffer_bps) * nav // 10_000 - cash)
         return min(held, -(-need // px)) if need > 0 else 0
 
-    def _breach_bits(self, v, nav, cash, c, b) -> int:
-        """Hard-limit breaches (strict caps, no margin) of client c's portfolio v (paise per instrument)."""
-        pol, bits = self.pol, 0
-        if cash < 0 or nav <= 0 or cash * 10_000 < int(self.cl.floor_bps[c]) * nav:
-            bits |= CASH_FLOOR
-        if ((~pol.exempt[self.uni.cls]) & (v * 10_000 > pol.single_cap[b] * nav)).any():
-            bits |= SINGLE_NAME
-        if ((v @ self.sec_oh) * 10_000 > pol.sector_cap[b] * nav).any():
-            bits |= SECTOR
-        if ((v @ self.cls_oh) * 10_000 > pol.class_cap[b] * nav).any():
-            bits |= CLASS_CAP
-        return bits
+    def _items(self, v, nav, cash, c, b) -> dict:
+        """Exact violation SEVERITIES of client c's portfolio (strict hard caps, no margin).
+        key -> (num, den) with severity = num/den = (exposure - cap) / NAV, present only while violating.
+        Integer arithmetic throughout: severities can be compared exactly across different NAVs."""
+        pol, out = self.pol, {}
+        if nav <= 0:
+            return {("N",): (1, 1)}
+        sh = int(self.cl.floor_bps[c]) * nav - int(cash) * 10_000          # cash-floor shortfall
+        if sh > 0:
+            out[("C",)] = (sh, nav)
+        cap = int(pol.single_cap[b])
+        for j in np.flatnonzero((~pol.exempt[self.uni.cls]) & (v * 10_000 > cap * nav)):
+            out[("S", int(j))] = (int(v[j]) * 10_000 - cap * nav, nav)
+        cap, sv = int(pol.sector_cap[b]), v @ self.sec_oh
+        for s_ in np.flatnonzero(sv * 10_000 > cap * nav):
+            out[("X", int(s_))] = (int(sv[s_]) * 10_000 - cap * nav, nav)
+        cv = v @ self.cls_oh
+        for k_ in np.flatnonzero(cv * 10_000 > pol.class_cap[b] * nav):
+            out[("K", int(k_))] = (int(cv[k_]) * 10_000 - int(pol.class_cap[b, k_]) * nav, nav)
+        return out
 
-    def _new_breach(self, c, i, side, q, v, nav, cash, pre, b) -> int:
-        """Breach bits that the fill (either side, incl. its fee + slippage hit on NAV) would CREATE."""
+    _BIT = {"S": SINGLE_NAME, "X": SECTOR, "K": CLASS_CAP, "C": CASH_FLOOR, "N": CASH_FLOOR}
+
+    def _worsened_by(self, c, i, side, q, v, nav, cash, pre, b, touched) -> int:
+        """Bits of every violation whose exact severity the fill (incl. its fee + slippage hit on NAV) would INCREASE
+        or CREATE. `touched` limits the scope (used for genuine cures, see review()); None = every violation."""
         px, pol = int(self.px[i]), self.pol
         ep = exec_price(px, side, q, int(self.md.adv[self.t, i]), pol)
-        cash_post = cash - side * q * ep - fee(q, ep, pol)
+        cash2 = cash - side * q * ep - fee(q, ep, pol)
         v2 = v.copy()
         v2[i] += side * q * px
-        return self._breach_bits(v2, cash_post + int(v2.sum()), cash_post, c, b) & ~pre
+        post = self._items(v2, cash2 + int(v2.sum()), cash2, c, b)
+        bits = 0
+        for k, (n2, d2) in post.items():
+            if touched is not None and k not in touched:
+                continue
+            n1, d1 = pre.get(k, (0, 1))
+            if n2 * d1 > n1 * d2:
+                bits |= self._BIT[k[0]]
+        return bits
 
     # ------------------------------------------------------------------ the decision
     def review(self, o: Order, origin: int = 0) -> Decision:
@@ -162,7 +182,7 @@ class ComplianceGate:
         used = int(self.used[i])
         bits = 0
 
-        pre = self._breach_bits(v, nav, cash, c, b)
+        pre = self._items(v, nav, cash, c, b)
         if side < 0:                                              # ----- SELL
             q1 = q
             if q1 > held:
@@ -182,14 +202,21 @@ class ComplianceGate:
                 if q1 > max(t_room, 0):
                     bits |= TURNOVER
                     q1 = max(t_room, 0)
-            if q1 > 0:                                            # every fill is checked on the post-trade portfolio
-                nb = self._new_breach(c, i, -1, q1, v, nav, cash, pre, b)
+            # Every fill is checked on the post-trade portfolio: no existing violation may get exactly worse. Ordinary
+            # fills: ALL violations. A genuine cure: the violations of the groups it trades (they can only improve);
+            # other violations rise by execution friction alone, which is unavoidable (a strict global rule would
+            # deadlock whenever two violations coexist, because every trade shrinks NAV).
+            touched = None
+            if exempt:
+                touched = {("S", i), ("K", k), ("C",)} | ({("X", sec)} if sec >= 0 else set())
+            if q1 > 0:
+                nb = self._worsened_by(c, i, -1, q1, v, nav, cash, pre, b, touched)
                 if nb:
                     bits |= nb
                     lo, hi = 0, q1
                     while lo < hi:
                         mid = (lo + hi + 1) // 2
-                        if not self._new_breach(c, i, -1, mid, v, nav, cash, pre, b):
+                        if not self._worsened_by(c, i, -1, mid, v, nav, cash, pre, b, touched):
                             lo = mid
                         else:
                             hi = mid - 1
@@ -241,22 +268,20 @@ class ComplianceGate:
         room = (adv * pol.participation_bps) // 10_000 - used
         hi = min(q, max(room, 0))
         full_bits = viol(q) | (LIQUIDITY if q > max(room, 0) else 0)
-        if full_bits == 0:
-            return Decision(q, 0, False, "APPROVED")
-        def search(hi_: int, extra: bool) -> int:
-            lo_ = 0
-            while lo_ < hi_:
-                mid = (lo_ + hi_ + 1) // 2
-                if viol(mid) == 0 and not (extra and self._new_breach(c, i, 1, mid, v, nav, cash, pre, b)):
-                    lo_ = mid
-                else:
-                    hi_ = mid - 1
-            return lo_
+        def worsens(qq: int) -> int:                     # global post-trade severity check over ALL violations
+            return self._worsened_by(c, i, 1, qq, v, nav, cash, pre, b, None)
 
-        lo = search(hi, False)
-        if lo > 0:
-            nb = self._new_breach(c, i, 1, lo, v, nav, cash, pre, b)   # global post-trade check (all limits)
-            if nb:
-                full_bits |= nb
-                lo = search(lo, True)
+        if full_bits == 0:
+            nb = worsens(q)
+            if nb == 0:
+                return Decision(q, 0, False, "APPROVED")
+            full_bits |= nb
+        lo_, hi_ = 0, hi
+        while lo_ < hi_:
+            mid = (lo_ + hi_ + 1) // 2
+            if viol(mid) == 0 and worsens(mid) == 0:
+                lo_ = mid
+            else:
+                hi_ = mid - 1
+        lo = lo_
         return Decision(lo, full_bits, False, "TRIMMED" if lo > 0 else "REJECTED")

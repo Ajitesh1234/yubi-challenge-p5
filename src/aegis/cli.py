@@ -12,7 +12,7 @@ import platform
 import sys
 import time
 
-from .agents.auditor import audit
+from .agents.auditor import CURE_SLA_DAYS, audit
 from .agents.compliance import reason_names
 from .core import Ledger, chain_head
 from .engine import run_simulation
@@ -20,7 +20,8 @@ from .metrics import summarize
 from .policy import load_policy
 from .report import write_html
 
-HDR = f"{'run':<34}{'fills':>7}{'active':>8}{'EoD c-days':>11}{'cure d':>7}{'chain':>7}{'replay':>8}  verdict"
+HDR = (f"{'run':<34}{'fills':>7}{'active':>8}{'EoD c-days':>11}{'cure d':>7}{'chain':>7}{'replay':>8}"
+       f"  {'EXEC invariants':<27}CURE SLA (<= {CURE_SLA_DAYS} tradable days)")
 
 
 def _clean(o):
@@ -60,19 +61,20 @@ def _record(name, res, aud, summ, clients, days):
 
 def _line(rec, expect_clean=True):
     a = rec["audit"]
-    verdict = "PASS" if a["ok"] else ("EXPECTED FAIL (gate off)" if not expect_clean else "** FAIL **")
+    ex = "PASS" if a["exec_invariants_ok"] else ("FAIL (gate off: expected)" if not expect_clean else "** FAIL **")
+    sla = "PASS" if a["cure_sla_ok"] else "FAIL"
     return (f"{rec['name']:<34}{a['n_fills']:>7}{a['active_breaches']:>8}{a['eod_client_days']:>11}"
-            f"{a['max_cure_latency_days']:>7}{str(a['chain_ok']):>7}{str(a['reconcile_ok']):>8}  {verdict}")
+            f"{a['max_cure_latency_days']:>7}{str(a['chain_ok']):>7}{str(a['reconcile_ok']):>8}  {ex:<27}{sla}")
 
 
 def cmd_demo(args) -> int:
     pol = load_policy(args.policy)
     print(f"Aegis demo | policy {pol.version} [{pol.digest}] | {args.clients} clients x {args.days} trading days\n")
     print(HDR)
-    recs, failed, keep = [], False, {}
+    recs, failed, sla_failed, keep = [], False, False, {}
 
     def go(name, scenario, seed, expect_clean=True, **kw):
-        nonlocal failed
+        nonlocal failed, sla_failed
         res = run_simulation(seed=seed, n_clients=args.clients, T=args.days, scenario=scenario, pol=pol, **kw)
         aud, summ = audit(res), summarize(res)
         rec = _record(name, res, aud, summ, args.clients, args.days)
@@ -80,8 +82,10 @@ def cmd_demo(args) -> int:
         if scenario == "all" and kw.get("gate", True):
             keep["stress"] = res
         print(_line(rec, expect_clean))
-        if expect_clean and not aud["ok"]:
+        if expect_clean and not aud["exec_invariants_ok"]:
             failed = True
+        if expect_clean and not aud["cure_sla_ok"]:
+            sla_failed = True
         return rec
 
     go("base (seed 7)", "base", 7)
@@ -107,8 +111,10 @@ def cmd_demo(args) -> int:
           f"({ab['short_sells']:,} shorts, {ab['unsuitable_trades']:,} unsuitable trades).")
     print(f"\nWrote {out/'results.json'}, {out/'report.html'}, ledger_/decisions_stress_seed11.csv.gz")
     print(f"Stress ledger head (sha256): {recs[4]['ledger_head_sha256']}   verify: python -m aegis verify")
-    print("RESULT:", "FAIL - invariant violated" if failed else "PASS - all invariants hold")
-    return 1 if failed else 0
+    print("EXECUTION INVARIANTS:", "FAIL - a rule was broken by a fill" if failed else "PASS - no fill broke any rule")
+    print("PASSIVE CURE SLA    :", "FAIL - an exceedance outlived the SLA" if sla_failed else
+          f"PASS - every market/mandate-induced exceedance cured within {CURE_SLA_DAYS} tradable days")
+    return 1 if failed else (2 if sla_failed else 0)
 
 
 def cmd_run(args) -> int:
@@ -116,8 +122,9 @@ def cmd_run(args) -> int:
     res = run_simulation(seed=args.seed, n_clients=args.clients, T=args.days, scenario=args.scenario, pol=pol,
                          gate=not args.no_gate, alpha=not args.no_alpha, regime=not args.no_regime)
     aud, summ = audit(res), summarize(res)
-    print(json.dumps(dict(audit=aud, summary={k: v for k, v in summ.items() if k != "index_curve"}), indent=1))
-    return 0 if (aud["ok"] or args.no_gate) else 1
+    print(json.dumps(_clean(dict(audit=aud, summary={k: v for k, v in summ.items() if k != "index_curve"})),
+                     indent=1, allow_nan=False))
+    return 0 if (aud["exec_invariants_ok"] or args.no_gate) else 1
 
 
 def cmd_bench(args) -> int:
@@ -133,6 +140,7 @@ def cmd_bench(args) -> int:
              f"{' '.join(map(str, args.sizes))} --days {args.days}",
              f"{'clients':>8}{'run s':>8}{'audit s':>9}{'orders':>9}{'orders/s':>10}{'p50 us':>8}{'p95 us':>8}{'p99 us':>8}{'peak MB':>9}"]
     print("\n".join(lines))
+    failed = False
     for n in args.sizes:
         res = run_simulation(seed=7, n_clients=n, T=args.days, scenario="all", pol=pol)
         t0 = time.perf_counter()
@@ -141,28 +149,58 @@ def cmd_bench(args) -> int:
         s = summarize(res)
         L = s["latency_us"]
         row = (f"{n:>8}{res.runtime_s:>8.1f}{ta:>9.1f}{s['throughput']['orders']:>9}{s['throughput']['orders_per_s_end_to_end']:>10}"
-               f"{L['p50']:>8}{L['p95']:>8}{L['p99']:>8}{peak():>9}  {'ok' if aud['ok'] else 'BREACH'}")
+               f"{L['p50']:>8}{L['p95']:>8}{L['p99']:>8}{peak():>9}  {'ok' if aud['exec_invariants_ok'] else 'BREACH'}")
         print(row)
         lines.append(row)
+        failed |= not aud["exec_invariants_ok"]
     p = pathlib.Path(args.out)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("\n".join(lines) + "\n")
     print(f"wrote {p}")
-    return 0
+    return 1 if failed else 0
 
 
 def cmd_verify(args) -> int:
-    """Recompute the ledger hash chain from the exported CSV and compare with results.json."""
+    """Re-verify the exported evidence from the files alone: hash chain AND every ledger row's decision relationship."""
+    import numpy as np
     out = pathlib.Path(args.dir)
     res = json.loads((out / "results.json").read_text())
     rec = next(r for r in res["runs"] if r["name"].startswith("ALL stress + rogue") and r["flags"]["gate"])
     with gzip.open(out / "ledger_stress_seed11.csv.gz", "rt", newline="") as fh:
         rows = list(csv.DictReader(fh))
-    arrs = {k: __import__("numpy").array([int(r[k]) for r in rows], dtype="int64") for k in Ledger.COLS}
+    with gzip.open(out / "decisions_stress_seed11.csv.gz", "rt", newline="") as fh:
+        decs = list(csv.DictReader(fh))
+    arrs = {k: np.array([int(r[k]) for r in rows], dtype="int64") for k in Ledger.COLS}
     got, want = chain_head(arrs), rec["ledger_head_sha256"]
-    print(f"rows: {len(rows):,}\nrecomputed head: {got}\nreported head:   {want}")
-    print("LEDGER VERIFIED" if got == want else "MISMATCH - ledger was altered")
-    return 0 if got == want else 1
+    problems = {}
+    ids_ok = all(int(d["decision"]) == k for k, d in enumerate(decs))
+    problems["decision ids not sequential"] = 0 if ids_ok else 1
+    mism = status = dup = 0
+    seen = set()
+    for r in rows:
+        did = int(r["decision"])
+        if not 0 <= did < len(decs):
+            mism += 1
+            continue
+        d = decs[did]
+        if (int(d["day"]), int(d["client"]), int(d["instr"]), int(d["side"])) != (
+                int(r["day"]), int(r["client"]), int(r["instr"]), int(r["side"])) or int(d["approved"]) != int(r["qty"]) \
+                or int(d["requested"]) < int(d["approved"]):
+            mism += 1
+        status += d["status"] not in ("APPROVED", "TRIMMED")
+        dup += did in seen
+        seen.add(did)
+    unfilled = sum(1 for k, d in enumerate(decs) if int(d["approved"]) > 0 and k not in seen)
+    problems.update({"fill/decision field mismatches": mism, "fills on non-approved decisions": status,
+                     "decisions used by more than one fill": dup, "approved decisions without a fill": unfilled,
+                     "row count differs from results.json": int(len(rows) != rec["audit"]["n_fills"])})
+    chain_ok = got == want
+    print(f"ledger rows: {len(rows):,} | decisions: {len(decs):,}\nrecomputed head: {got}\nreported head:   {want}")
+    for k, v in problems.items():
+        print(f"  {k:<42}{v}")
+    ok = chain_ok and not any(problems.values())
+    print("LEDGER + DECISIONS VERIFIED" if ok else "VERIFICATION FAILED - evidence was altered or is inconsistent")
+    return 0 if ok else 1
 
 
 def main(argv=None) -> int:

@@ -1,12 +1,19 @@
 """Auditor: second line of defence. Re-checks the finished ledger with code that shares NOTHING with the gate except the
 policy numbers and the raw market/mandate arrays (differential verification: two independent implementations of the rules).
 
+  0. input validation: malformed or tampered ledgers / decision logs FAIL the audit (never crash it)
   A. hash chain + full replay reconciliation (ledger -> holdings/cash == what the engine says it holds, to the paisa)
-  B. authorisation: every fill traces to a gate decision that approved at least that quantity
-  C. trade-level: every fill, replayed in order, against every rule on the exact post-trade portfolio   (ACTIVE breaches)
+  B. authorisation: every fill traces to exactly one gate decision (day, client, instrument, side, quantity, kind, origin)
+  C. trade-level: every fill, replayed in order, against every rule on the exact post-trade portfolio, with execution
+     price and fee recomputed independently; violations are compared by EXACT SEVERITY before vs after   (ACTIVE breaches)
   D. end-of-day: every client-day against every hard limit                                              (PASSIVE exceedances)
+
+Two separate verdicts: `exec_invariants_ok` (A-C: nothing the system DID broke a rule) and `cure_sla_ok` (D: market- or
+mandate-induced exceedances were remediated within CURE_SLA_DAYS trading days). `ok` is the execution verdict.
 """
 from __future__ import annotations
+
+from fractions import Fraction
 
 import numpy as np
 
@@ -14,58 +21,135 @@ from ..core import KIND_CURE, chain_head
 from ..market import S, WARMUP
 from ..policy import K
 
+CURE_SLA_DAYS = 2
+_KEYS = ("n_fills", "chain_ok", "reconcile_ok", "unauthorized_fills", "decision_mismatches", "kind_mismatches",
+         "duplicate_decisions", "approved_without_fill", "price_recompute_mismatches", "malformed_rows",
+         "unsuitable_trades", "trade_breaches", "worsened_breaches", "short_sells", "turnover_breaches",
+         "bogus_cures", "liquidity_breaches", "price_breaches", "active_breaches", "eod_client_days", "cure_events",
+         "max_cure_latency_days", "mean_cure_latency_days", "clients_affected")
+
+
+def _failed(msg: str, **extra) -> dict:
+    out = {k: 0 for k in _KEYS}
+    out.update(chain_ok=False, reconcile_ok=False, eod_exceedances={}, ok=False, exec_invariants_ok=False,
+               cure_sla_ok=False, cure_sla_days=CURE_SLA_DAYS, error=msg)
+    out.update(extra)
+    return out
+
 
 def audit(res) -> dict:
+    """Never raises: any malformed or tampered input becomes an audit failure with an explanation."""
+    try:
+        return _audit(res)
+    except Exception as e:                                   # noqa: BLE001 - by design
+        return _failed(f"{type(e).__name__}: {e}")
+
+
+# ---- independent re-implementation of the cost model (specification: slippage = base + impact per %ADV) ------------
+def _exec_px(px: int, side: int, q: int, adv: int, pol) -> int:
+    slip = min(pol.base_slip_bps + (q * 100 * pol.impact_per_pct) // max(adv, 1), 1000)
+    return max(1, -(-px * (10_000 + slip) // 10_000)) if side > 0 else max(1, px * (10_000 - slip) // 10_000)
+
+
+def _fee(q: int, ep: int, pol) -> int:
+    return -(-q * ep * pol.fee_bps // 10_000)
+
+
+def _severities(pol, uni, cl, sec_members, cls_members, notexempt, qrow, px, cash_, c, b):
+    """Exact violation severities as Fractions (exposure - cap) / NAV, only for violating constraints."""
+    v = qrow * px
+    nav = int(cash_) + int(v.sum())
+    out = {}
+    if nav <= 0:
+        return {("N",): Fraction(1)}, v, nav
+    sh = int(cl.floor_bps[c]) * nav - int(cash_) * 10_000
+    if sh > 0:
+        out[("C",)] = Fraction(sh, nav)
+    cap = int(pol.single_cap[b])
+    for j in np.flatnonzero(notexempt & (v * 10_000 > cap * nav)):
+        out[("S", int(j))] = Fraction(int(v[j]) * 10_000 - cap * nav, nav)
+    cap = int(pol.sector_cap[b])
+    for s, m in enumerate(sec_members):
+        sv = int(v[m].sum())
+        if sv * 10_000 > cap * nav:
+            out[("X", s)] = Fraction(sv * 10_000 - cap * nav, nav)
+    for k, m in enumerate(cls_members):
+        cv, capk = int(v[m].sum()), int(pol.class_cap[b, k])
+        if cv * 10_000 > capk * nav:
+            out[("K", k)] = Fraction(cv * 10_000 - capk * nav, nav)
+    return out, v, nav
+
+
+def _audit(res) -> dict:
     pol, uni, md, cl = res.pol, res.uni, res.md, res.cl
-    A = res.ledger.arrays()
     T, C, N = res.T, cl.n, uni.n
-    out: dict = {"n_fills": int(len(A["seq"]))}
+    rows = res.ledger.rows
+    out: dict = {"n_fills": int(len(rows)), "error": None}
+
+    # ---------- 0. structural validation BEFORE anything is indexed
+    A = res.ledger.arrays()
+    n = out["n_fills"]
+    decs = res.decisions
+    bad_dec_struct = sum(1 for k, d in enumerate(decs) if len(d) != 12 or d[0] != k)
+    if bad_dec_struct:
+        return _failed("decision log is malformed (length or id sequence)", malformed_rows=bad_dec_struct, n_fills=n)
+    if n:
+        bad = ((A["seq"] != np.arange(n)) | (A["day"] < 0) | (A["day"] >= T) | (A["client"] < 0) | (A["client"] >= C)
+               | (A["instr"] < 0) | (A["instr"] >= N) | ~np.isin(A["side"], (-1, 1)) | (A["qty"] <= 0)
+               | (A["px"] <= 0) | (A["fee"] < 0) | ~np.isin(A["kind"], (0, 1, 2))
+               | (A["decision"] < 0) | (A["decision"] >= len(decs)))
+        if bad.any():
+            return _failed("ledger contains malformed rows (index/side/qty/price/kind/decision out of range)",
+                           malformed_rows=int(bad.sum()), n_fills=n, chain_ok=chain_head(A) == res.ledger.hexhead())
+    out["malformed_rows"] = 0
 
     # ---------- A. chain + replay
     out["chain_ok"] = chain_head(A) == res.ledger.hexhead()
     dq = np.zeros((T, C, N), dtype=np.int64)
     dc = np.zeros((T, C), dtype=np.int64)
-    if out["n_fills"]:
+    if n:
         np.add.at(dq, (A["day"], A["client"], A["instr"]), A["side"] * A["qty"])
         np.add.at(dc, (A["day"], A["client"]), -(A["side"] * A["qty"] * A["px"] + A["fee"]))
-    q_re = np.cumsum(dq, axis=0)
-    c_re = cl.cash0[None, :] + np.cumsum(dc, axis=0)
-    out["reconcile_ok"] = bool((q_re == res.hist_qty).all() and (c_re == res.hist_cash).all())
+    out["reconcile_ok"] = bool((np.cumsum(dq, axis=0) == res.hist_qty).all()
+                               and (cl.cash0[None, :] + np.cumsum(dc, axis=0) == res.hist_cash).all())
+    del dq, dc
 
-    # ---------- B. authorisation (decision log: id, day, client, instr, side, req, approved, bits, status, kind, origin, ref)
-    dec = np.array([(d[2], d[3], d[4], d[6], d[11]) for d in res.decisions], dtype=np.int64).reshape(-1, 5)
+    # ---------- B. authorisation: decision log columns (id, day, client, instr, side, req, appr, bits, status, kind, origin, ref)
+    D = np.array([(d[1], d[2], d[3], d[4], int(d[5]), d[6], d[9], d[10], int(d[11])) for d in decs],
+                 dtype=np.int64).reshape(-1, 9)                 # day, client, instr, side, req, appr, kind, origin, ref
+    status_ok = np.array([d[8] in ("APPROVED", "TRIMMED") for d in decs], dtype=bool)
     ids = A["decision"]
-    if len(ids):
-        d = dec[ids]
-        bad = (d[:, 0] != A["client"]) | (d[:, 1] != A["instr"]) | (d[:, 2] != A["side"]) | (d[:, 3] != A["qty"])
-        out["unauthorized_fills"] = int(bad.sum())
-        ref = d[:, 4]
+    if n:
+        d = D[ids]
+        mism = ((d[:, 0] != A["day"]) | (d[:, 1] != A["client"]) | (d[:, 2] != A["instr"]) | (d[:, 3] != A["side"])
+                | (d[:, 5] != A["qty"]) | (d[:, 4] < d[:, 5]) | ~status_ok[ids])
+        k_f, k_d, org = A["kind"], d[:, 6], d[:, 7]
+        kmis = (((k_f == 1) & (k_d != 1)) | ((k_f == 2) & ((k_d != 2) | (org != 1)))
+                | ((k_f == 0) & ~np.isin(k_d, (0, 1))) | ((org == 0) & ~np.isin(k_d, (0, 1))))
+        out["decision_mismatches"] = int(mism.sum())
+        out["kind_mismatches"] = int(kmis.sum())
+        out["duplicate_decisions"] = int(n - len(np.unique(ids)))
+        ref = d[:, 8]
     else:
-        out["unauthorized_fills"] = 0
+        out["decision_mismatches"] = out["kind_mismatches"] = out["duplicate_decisions"] = 0
         ref = np.zeros(0, dtype=np.int64)
+    filled = np.zeros(len(decs), dtype=bool)
+    filled[ids] = True
+    out["approved_without_fill"] = int(((D[:, 5] > 0) & ~filled).sum()) if len(decs) else 0
+    out["unauthorized_fills"] = out["decision_mismatches"]
 
     # ---------- C. trade-level replay (independent re-implementation of the rules; EVERY fill, BOTH sides)
     q = np.zeros((C, N), dtype=np.int64)
     cash = cl.cash0.astype(np.int64).copy()
-    cnt = dict(unsuitable_trades=0, trade_breaches=0, short_sells=0, turnover_breaches=0, bogus_cures=0,
-               liquidity_breaches=0, price_breaches=0)
+    cnt = dict(unsuitable_trades=0, trade_breaches=0, worsened_breaches=0, short_sells=0, turnover_breaches=0,
+               bogus_cures=0, liquidity_breaches=0, price_breaches=0, price_recompute_mismatches=0)
     sec_of, cls_of = uni.sector, uni.cls
     sec_members = [np.flatnonzero(sec_of == s) for s in range(S)]
     cls_members = [np.flatnonzero(cls_of == k) for k in range(K)]
     notexempt = ~pol.exempt[cls_of]
     mrg = pol.margin_bps
-
-    def flags(qrow, px, cash_, c, b):
-        v = qrow * px
-        nav_ = int(cash_) + int(v.sum())
-        sg = notexempt & (v * 10_000 > int(pol.single_cap[b]) * nav_)
-        sc_ = np.array([int(v[m].sum()) * 10_000 > int(pol.sector_cap[b]) * nav_ for m in sec_members])
-        cc_ = np.array([int(v[m].sum()) * 10_000 > int(pol.class_cap[b, k]) * nav_ for k, m in enumerate(cls_members)])
-        cb = int(cash_) < 0 or nav_ <= 0 or int(cash_) * 10_000 < int(cl.floor_bps[c]) * nav_
-        return sg, sc_, cc_, cb, v, nav_
-
     cur_day, turn, shares = -1, {}, np.zeros(N, dtype=np.int64)
-    for k in range(out["n_fills"]):
+    for k in range(n):
         t, c, i, side, n_, ep, fee_, kind = (int(A["day"][k]), int(A["client"][k]), int(A["instr"][k]),
                                              int(A["side"][k]), int(A["qty"][k]), int(A["px"][k]),
                                              int(A["fee"][k]), int(A["kind"][k]))
@@ -74,9 +158,12 @@ def audit(res) -> dict:
         px = md.px[t]
         p, b, sec, kc = int(px[i]), int(cl.band[t, c]) - 1, int(sec_of[i]), int(cls_of[i])
         maxr = int(pol.max_rating[b])
-        sg0, sc0, cc0, cb0, v0, nav0 = flags(q[c], px, cash[c], c, b)
+        pre, v0, nav0 = _severities(pol, uni, cl, sec_members, cls_members, notexempt, q[c], px, cash[c], c, b)
         excluded = sec >= 0 and bool(cl.excl[t, c, sec])
         unsuit = int(md.rating[t, i]) > maxr
+        exp_ep = _exec_px(p, side, n_, int(md.adv[t, i]), pol)               # independent price + fee recomputation
+        if ep != exp_ep or fee_ != _fee(n_, exp_ep, pol):
+            cnt["price_recompute_mismatches"] += 1
         if abs(ep - p) * 10_000 > 1000 * p or abs(int(ref[k]) - p) * 10_000 > pol.fat_finger_bps * p:
             cnt["price_breaches"] += 1                      # fill price or proposer's reference outside the band
         shares[i] += n_
@@ -95,21 +182,26 @@ def audit(res) -> dict:
                 cnt["bogus_cures"] += 1
         q[c, i] += side * n_
         cash[c] -= side * n_ * ep + fee_
-        sg1, sc1, cc1, cb1, v1, nav1 = flags(q[c], px, cash[c], c, b)
+        post, _, _ = _severities(pol, uni, cl, sec_members, cls_members, notexempt, q[c], px, cash[c], c, b)
         if q[c, i] < 0:
             cnt["short_sells"] += 1
         if kind != KIND_CURE:
             turn[c] = turn.get(c, 0) + n_ * p
             if turn[c] * 10_000 > pol.turnover_cap_bps * nav0:
                 cnt["turnover_breaches"] += 1
-        new = bool((sg1 & ~sg0).any() or (sc1 & ~sc0).any() or (cc1 & ~cc0).any() or (cb1 and not cb0))
-        own = False
-        if side > 0:                  # a buy may not leave ANY limit touching its own instrument breached (even if it was before)
-            own = bool(sg1[i]) or (sec >= 0 and bool(sc1[sec])) or bool(cc1[kc]) or cb1
-        cnt["trade_breaches"] += int(new or own)
+        # exact severity comparison, pre vs post, per constraint. Ordinary fills: every violation. Genuine cures: the
+        # violations of the groups they trade (others move by execution friction alone, which cannot be avoided).
+        scope = None
+        if kind == KIND_CURE:
+            scope = {("S", i), ("K", kc), ("C",)} | ({("X", sec)} if sec >= 0 else set())
+        if any(sev > pre.get(key, 0) for key, sev in post.items() if scope is None or key in scope):
+            cnt["worsened_breaches"] += 1
+        if side > 0:                  # a buy may not leave ANY limit touching its own instrument breached, even if it was before
+            own = {("S", i), ("K", kc), ("C",)} | ({("X", sec)} if sec >= 0 else set())
+            cnt["trade_breaches"] += int(any(key in own for key in post))
     out.update(cnt)
 
-    # ---------- D. end-of-day exceedances (vectorised)
+    # ---------- D. end-of-day exceedances (vectorised) - PASSIVE, reported against the remediation SLA
     sl = slice(WARMUP, T)
     qq = res.hist_qty[sl].astype(np.int64)
     pxs = md.px[sl]
@@ -139,20 +231,38 @@ def audit(res) -> dict:
         anyv |= m
     out["eod_exceedances"] = {k: int(m.sum()) for k, m in kinds.items()}
     out["eod_client_days"] = int(anyv.sum())
-    events = []                                    # one event = one uninterrupted exceedance of one kind for one client
-    for m in kinds.values():
-        run = np.zeros(C, dtype=np.int64)
-        for row in m:
-            ended = (run > 0) & ~row
-            events += run[ended].tolist()
-            run = np.where(row, run + 1, 0)
-        events += run[run > 0].tolist()
-    out["cure_events"] = len(events)
-    out["max_cure_latency_days"] = int(max(events)) if events else 0
-    out["mean_cure_latency_days"] = round(float(np.mean(events)), 2) if events else 0.0
+    # A position that is halted / has a bad tick cannot be sold: those days PAUSE the remediation clock (they are still
+    # counted in the raw latency and reported separately as halt_blocked_client_days).
+    tr = md.tradable[sl][:, None, :]
+    pauses = {"unsuitable": e_unsuit & ~(held & (md.rating[sl][:, None, :] > pol.max_rating[b][:, :, None]) & tr).any(axis=2),
+              "excluded": e_excl & ~(held & (sec_of >= 0)[None, None, :] & cl.excl[sl][:, :, sec_c] & tr).any(axis=2)}
+    out["halt_blocked_client_days"] = int(sum(int(m.sum()) for m in pauses.values()))
+    raw_ev, adj_ev = [], []                         # one event = one uninterrupted exceedance of one kind for one client
+    for name, m in kinds.items():
+        pz = pauses.get(name)
+        run_r, run_a = np.zeros(C, dtype=np.int64), np.zeros(C, dtype=np.int64)
+        for t_i, row in enumerate(m):
+            ended = (run_r > 0) & ~row
+            raw_ev += run_r[ended].tolist()
+            adj_ev += run_a[ended].tolist()
+            run_r = np.where(row, run_r + 1, 0)
+            run_a = np.where(row, run_a + (1 if pz is None else (~pz[t_i]).astype(np.int64)), 0)
+        raw_ev += run_r[run_r > 0].tolist()
+        adj_ev += run_a[run_r > 0].tolist()
+    out["cure_events"] = len(raw_ev)
+    out["max_cure_latency_raw_days"] = int(max(raw_ev)) if raw_ev else 0
+    out["max_cure_latency_days"] = int(max(adj_ev)) if adj_ev else 0
+    out["mean_cure_latency_days"] = round(float(np.mean(adj_ev)), 2) if adj_ev else 0.0
     out["clients_affected"] = int(anyv.any(axis=0).sum())
-    active = sum(cnt[k] for k in ("unsuitable_trades", "trade_breaches", "short_sells", "turnover_breaches",
-                                  "bogus_cures", "liquidity_breaches", "price_breaches"))
+
+    active = sum(cnt[k] for k in ("unsuitable_trades", "trade_breaches", "worsened_breaches", "short_sells",
+                                  "turnover_breaches", "bogus_cures", "liquidity_breaches", "price_breaches"))
     out["active_breaches"] = int(active)
-    out["ok"] = bool(out["chain_ok"] and out["reconcile_ok"] and out["unauthorized_fills"] == 0 and active == 0)
+    integrity = (out["chain_ok"] and out["reconcile_ok"] and out["decision_mismatches"] == 0
+                 and out["kind_mismatches"] == 0 and out["duplicate_decisions"] == 0
+                 and out["approved_without_fill"] == 0 and cnt["price_recompute_mismatches"] == 0)
+    out["exec_invariants_ok"] = bool(integrity and active == 0)
+    out["cure_sla_days"] = CURE_SLA_DAYS
+    out["cure_sla_ok"] = bool(out["max_cure_latency_days"] <= CURE_SLA_DAYS)
+    out["ok"] = out["exec_invariants_ok"]
     return out

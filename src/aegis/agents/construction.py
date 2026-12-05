@@ -41,7 +41,9 @@ def capped_alloc(raw: np.ndarray, total: float, cap: np.ndarray, groups=None, gc
 
 
 def eligibility(pol: Policy, uni: Universe, md: MarketData, cl: Clients, t: int, c: int) -> np.ndarray:
-    """Instruments client c may BUY today (mirrors the gate's structural rules; the gate re-derives them itself)."""
+    """Instruments client c may BUY on day t, from the pre-open information set:
+    market status (halts / buy-bans) as of the close t-1, REFERENCE data effective at the day-t open (issuer ratings,
+    mandate, KYC, exclusions, client bans). The gate re-derives everything from execution-time state."""
     if not cl.kyc_ok[t, c]:
         return np.zeros(uni.n, dtype=bool)
     b = cl.band[t, c] - 1

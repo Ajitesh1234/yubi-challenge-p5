@@ -58,13 +58,15 @@ class RunResult:
     gate_ns: np.ndarray
     runtime_s: float
     proposals: dict = field(default_factory=dict)   # day -> rebalance proposals handed to the gate (causality tests)
+    cure_proposals: dict = field(default_factory=dict)
     flags: dict = field(default_factory=dict)
     stats: dict = field(default_factory=dict)
 
 
 def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: str = "base",
                    pol: Policy | None = None, gate: bool = True, alpha: bool = True, regime: bool = True,
-                   rogue_prob: float | None = None, raw_hook: Callable | None = None) -> RunResult:
+                   rogue_prob: float | None = None, raw_hook: Callable | None = None,
+                   cl_hook: Callable | None = None) -> RunResult:
     t_start = time.perf_counter()
     pol = pol or load_policy()
     sc = SCENARIOS[scenario]
@@ -74,6 +76,8 @@ def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: s
         raw_hook(raw)
     md = MarketData.from_raw(raw, uni)
     cl = generate_clients(seed, n_clients, T, sc, uni)
+    if cl_hook is not None:                            # test hook: perturb mandates / KYC / exclusions
+        cl_hook(cl)
     C, N = n_clients, uni.n
     book = Book(cl.cash0, N)
     g = ComplianceGate(pol, uni, cl, md, book, enabled=gate)
@@ -88,6 +92,7 @@ def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: s
     n_cure = n_rebal_orders = n_ext = 0
     retry: set[int] = set()
     proposals: dict[int, list] = {}
+    cure_props: dict[int, list] = {}
 
     for t in range(T):
         if t > 0:
@@ -95,23 +100,28 @@ def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: s
         px = md.px[t]
         if t >= WARMUP:
             g.begin_day(t)
-            v = book.qty * px
-            nav = book.cash + v.sum(axis=1)
-            cures: list[Order] = []
-            cure_keys = set()
-            for c in g.flagged_clients():
-                for i in np.flatnonzero(book.qty[c] > 0):
-                    ex = g.cure_excess(int(c), int(i), v[c], int(nav[c]))
-                    if ex > 0 and md.tradable[t, i]:
-                        cures.append(Order(int(c), int(i), -1, ex, int(px[i]), KIND_CURE))
-                        cure_keys.add((int(c), int(i)))
-            # --- decisions use information available at the previous close (t-1); fills happen at day t's price.
+            # ---- TIMELINE of day t -----------------------------------------------------------------------------
+            # pre-open  : planners (alpha, regime, construction, CURE) see market data through close t-1 only:
+            #             prices, halts, buy-bans, ADV, holdings and NAV marked at t-1; plus REFERENCE data effective
+            #             at the day-t open (mandates, KYC, exclusions, client bans, issuer ratings).
+            # session   : orders -> ComplianceGate (execution-time state: day-t price/halt/liquidity) -> fills at day t
+            # close t   : marks. A breach that first appears here is queued for day t+1 and is never "cured" at this
+            #             same close.
             px0 = md.px[t - 1]
             v0 = book.qty * px0
             nav0 = book.cash + v0.sum(axis=1)
+            cures: list[Order] = []
+            cure_keys = set()
+            for c in g.flagged_clients(px0):
+                for i in np.flatnonzero(book.qty[c] > 0):
+                    ex = g.cure_excess(int(c), int(i), v0[c], int(nav0[c]), px0)
+                    if ex > 0 and md.tradable[t - 1, i]:
+                        cures.append(Order(int(c), int(i), -1, ex, int(px0[i]), KIND_CURE))
+                        cure_keys.add((int(c), int(i)))
             part = md.adv[t - 1] * pol.participation_bps // 10_000
-            cures, _, cure_used = prorate(cures, md.adv[t] * pol.remediation_bps // 10_000)
+            cures, _, cure_used = prorate(cures, md.adv[t - 1] * pol.remediation_bps // 10_000)
             n_cure += len(cures)
+            cure_props[t] = [(o.client, o.instr, o.side, o.qty, o.ref_px) for o in cures]
             on_schedule = (t - WARMUP) % pol.rebalance_every == 0
             changed = (cl.band[t] != cl.band[t - 1]) | (cl.excl[t] != cl.excl[t - 1]).any(axis=1)
             who = sorted(range(C) if (on_schedule or regime_ag.flipped) else (set(np.flatnonzero(changed).tolist()) | retry))
@@ -161,7 +171,7 @@ def run_simulation(seed: int = 7, n_clients: int = 50, T: int = 504, scenario: s
         cash_h[t] = book.cash
 
     res = RunResult(seed, scenario, T, pol, uni, md, cl, ledger, g.log, nav_h, qty_h, cash_h,
-                    np.array(gate_ns, dtype=np.int64), time.perf_counter() - t_start, proposals,
+                    np.array(gate_ns, dtype=np.int64), time.perf_counter() - t_start, proposals, cure_props,
                     flags=dict(gate=gate, alpha=alpha, regime=regime, n_clients=C),
                     stats=dict(cure_orders=n_cure, rebalance_orders=n_rebal_orders, external_orders=n_ext,
                                bad_ticks=md.n_bad_ticks, mandate_events=cl.n_events))

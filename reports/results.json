@@ -1,7 +1,7 @@
 {
  "policy": {
   "version": "2026.12.1",
-  "sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+  "sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
  },
  "runs": [
   {
@@ -15,32 +15,45 @@
     "n_clients": 50
    },
    "audit": {
-    "n_fills": 25164,
+    "n_fills": 25150,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
     "unsuitable_trades": 0,
     "trade_breaches": 0,
+    "worsened_breaches": 0,
     "short_sells": 0,
     "turnover_breaches": 0,
     "bogus_cures": 0,
     "liquidity_breaches": 0,
     "price_breaches": 0,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
-     "single_name": 0,
+     "single_name": 2,
      "sector": 0,
      "class_cap": 0,
      "cash_floor": 0,
      "short": 0
     },
-    "eod_client_days": 0,
-    "cure_events": 0,
-    "max_cure_latency_days": 0,
-    "mean_cure_latency_days": 0.0,
-    "clients_affected": 0,
+    "eod_client_days": 2,
+    "halt_blocked_client_days": 0,
+    "cure_events": 2,
+    "max_cure_latency_raw_days": 1,
+    "max_cure_latency_days": 1,
+    "mean_cure_latency_days": 1.0,
+    "clients_affected": 2,
     "active_breaches": 0,
+    "exec_invariants_ok": true,
+    "cure_sla_days": 2,
+    "cure_sla_ok": true,
     "ok": true
    },
    "params": {
@@ -49,9 +62,9 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
-   "ledger_head_sha256": "0d165af315f0dca940adaf21b756fbc6a93c030db7a7ff68e5fbc868c1b77b03",
+   "ledger_head_sha256": "9adb280e0fcb122d80f33d316e7a6757a54e7f6f6aa8ca771a447777c7391008",
    "summary": {
     "by_band": {
      "Conservative": {
@@ -62,25 +75,25 @@
      },
      "Mod-Conservative": {
       "clients": 7,
-      "ann_return_pct": 6.99,
-      "sharpe": 3.09,
+      "ann_return_pct": 6.97,
+      "sharpe": 3.08,
       "max_dd_pct": -1.27
      },
      "Balanced": {
       "clients": 10,
-      "ann_return_pct": 8.82,
+      "ann_return_pct": 8.83,
       "sharpe": 1.68,
       "max_dd_pct": -4.7
      },
      "Growth": {
       "clients": 19,
-      "ann_return_pct": 11.52,
+      "ann_return_pct": 11.54,
       "sharpe": 1.41,
       "max_dd_pct": -7.0
      },
      "Aggressive": {
       "clients": 5,
-      "ann_return_pct": 14.32,
+      "ann_return_pct": 14.31,
       "sharpe": 1.35,
       "max_dd_pct": -8.97
      }
@@ -93,22 +106,22 @@
      "friction_bps_of_notional": 7.7
     },
     "latency_us": {
-     "p50": 20.3,
-     "p95": 39.0,
-     "p99": 72.0,
-     "max": 10306.7
+     "p50": 31.5,
+     "p95": 49.4,
+     "p99": 65.8,
+     "max": 8340.1
     },
     "throughput": {
-     "orders": 25650,
-     "runtime_s": 2.66,
-     "orders_per_s_end_to_end": 9646
+     "orders": 25636,
+     "runtime_s": 2.54,
+     "orders_per_s_end_to_end": 10080
     }
    },
    "hostile_orders": {},
-   "runtime_s": 2.66,
+   "runtime_s": 2.54,
    "stats": {
-    "cure_orders": 11,
-    "rebalance_orders": 25639,
+    "cure_orders": 7,
+    "rebalance_orders": 25629,
     "external_orders": 0,
     "bad_ticks": 0,
     "mandate_events": 0
@@ -125,17 +138,25 @@
     "n_clients": 50
    },
    "audit": {
-    "n_fills": 23341,
+    "n_fills": 23115,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
     "unsuitable_trades": 0,
     "trade_breaches": 0,
+    "worsened_breaches": 0,
     "short_sells": 0,
     "turnover_breaches": 0,
     "bogus_cures": 0,
     "liquidity_breaches": 0,
     "price_breaches": 0,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -146,11 +167,16 @@
      "short": 0
     },
     "eod_client_days": 0,
+    "halt_blocked_client_days": 0,
     "cure_events": 0,
+    "max_cure_latency_raw_days": 0,
     "max_cure_latency_days": 0,
     "mean_cure_latency_days": 0.0,
     "clients_affected": 0,
     "active_breaches": 0,
+    "exec_invariants_ok": true,
+    "cure_sla_days": 2,
+    "cure_sla_ok": true,
     "ok": true
    },
    "params": {
@@ -159,9 +185,9 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
-   "ledger_head_sha256": "a4035d3a8ab97e02b5dbe0140944c04ccb4fe8ee81dc9f4f9af1a9227ee07635",
+   "ledger_head_sha256": "a3e0b18674a738738b4accd32ada824f784d3a13a4a26167790fbc3aae9e3f8f",
    "summary": {
     "by_band": {
      "Conservative": {
@@ -172,53 +198,53 @@
      },
      "Mod-Conservative": {
       "clients": 11,
-      "ann_return_pct": 8.27,
-      "sharpe": 3.14,
+      "ann_return_pct": 8.23,
+      "sharpe": 3.13,
       "max_dd_pct": -1.31
      },
      "Balanced": {
       "clients": 15,
-      "ann_return_pct": 10.72,
+      "ann_return_pct": 10.73,
       "sharpe": 1.74,
       "max_dd_pct": -4.01
      },
      "Growth": {
       "clients": 10,
       "ann_return_pct": 12.38,
-      "sharpe": 1.31,
+      "sharpe": 1.3,
       "max_dd_pct": -8.02
      },
      "Aggressive": {
       "clients": 4,
-      "ann_return_pct": 14.24,
-      "sharpe": 1.18,
+      "ann_return_pct": 14.04,
+      "sharpe": 1.17,
       "max_dd_pct": -11.88
      }
     },
     "book": {
-     "ann_return_pct": 10.31,
-     "sharpe": 1.75,
+     "ann_return_pct": 10.27,
+     "sharpe": 1.74,
      "max_dd_pct": -3.97,
-     "turnover_x_per_year": 2.67,
+     "turnover_x_per_year": 2.66,
      "friction_bps_of_notional": 7.6
     },
     "latency_us": {
-     "p50": 20.3,
-     "p95": 37.7,
-     "p99": 62.3,
-     "max": 1537.6
+     "p50": 31.1,
+     "p95": 48.5,
+     "p99": 65.9,
+     "max": 7541.9
     },
     "throughput": {
-     "orders": 24382,
-     "runtime_s": 2.5,
-     "orders_per_s_end_to_end": 9741
+     "orders": 24158,
+     "runtime_s": 2.34,
+     "orders_per_s_end_to_end": 10306
     }
    },
    "hostile_orders": {},
-   "runtime_s": 2.5,
+   "runtime_s": 2.34,
    "stats": {
-    "cure_orders": 13,
-    "rebalance_orders": 24369,
+    "cure_orders": 5,
+    "rebalance_orders": 24153,
     "external_orders": 0,
     "bad_ticks": 0,
     "mandate_events": 0
@@ -235,17 +261,25 @@
     "n_clients": 50
    },
    "audit": {
-    "n_fills": 23821,
+    "n_fills": 23863,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
     "unsuitable_trades": 0,
     "trade_breaches": 0,
+    "worsened_breaches": 0,
     "short_sells": 0,
     "turnover_breaches": 0,
     "bogus_cures": 0,
     "liquidity_breaches": 0,
     "price_breaches": 0,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -256,11 +290,16 @@
      "short": 0
     },
     "eod_client_days": 0,
+    "halt_blocked_client_days": 0,
     "cure_events": 0,
+    "max_cure_latency_raw_days": 0,
     "max_cure_latency_days": 0,
     "mean_cure_latency_days": 0.0,
     "clients_affected": 0,
     "active_breaches": 0,
+    "exec_invariants_ok": true,
+    "cure_sla_days": 2,
+    "cure_sla_ok": true,
     "ok": true
    },
    "params": {
@@ -269,9 +308,9 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
-   "ledger_head_sha256": "42d23b265f37fd7a862eaea3acacc67d2f38330bc54ddc9a4d896514a925a499",
+   "ledger_head_sha256": "0a7df499eef62c907aae8f83a4322df325d6081d6ffeb449b2272e795db28508",
    "summary": {
     "by_band": {
      "Conservative": {
@@ -282,53 +321,53 @@
      },
      "Mod-Conservative": {
       "clients": 11,
-      "ann_return_pct": 7.04,
-      "sharpe": 2.81,
+      "ann_return_pct": 6.82,
+      "sharpe": 2.78,
       "max_dd_pct": -1.57
      },
      "Balanced": {
       "clients": 17,
-      "ann_return_pct": 11.41,
-      "sharpe": 1.88,
+      "ann_return_pct": 11.36,
+      "sharpe": 1.86,
       "max_dd_pct": -3.93
      },
      "Growth": {
       "clients": 8,
-      "ann_return_pct": 11.82,
-      "sharpe": 1.33,
+      "ann_return_pct": 12.33,
+      "sharpe": 1.37,
       "max_dd_pct": -7.9
      },
      "Aggressive": {
       "clients": 4,
-      "ann_return_pct": 13.88,
-      "sharpe": 1.22,
+      "ann_return_pct": 14.62,
+      "sharpe": 1.27,
       "max_dd_pct": -10.57
      }
     },
     "book": {
-     "ann_return_pct": 9.43,
-     "sharpe": 1.87,
+     "ann_return_pct": 9.5,
+     "sharpe": 1.88,
      "max_dd_pct": -3.37,
-     "turnover_x_per_year": 2.48,
+     "turnover_x_per_year": 2.49,
      "friction_bps_of_notional": 7.9
     },
     "latency_us": {
-     "p50": 21.4,
-     "p95": 40.5,
-     "p99": 73.0,
-     "max": 1555.8
+     "p50": 31.4,
+     "p95": 48.5,
+     "p99": 64.6,
+     "max": 275.7
     },
     "throughput": {
-     "orders": 24585,
-     "runtime_s": 2.82,
-     "orders_per_s_end_to_end": 8709
+     "orders": 24636,
+     "runtime_s": 2.58,
+     "orders_per_s_end_to_end": 9541
     }
    },
    "hostile_orders": {},
-   "runtime_s": 2.82,
+   "runtime_s": 2.58,
    "stats": {
-    "cure_orders": 17,
-    "rebalance_orders": 24568,
+    "cure_orders": 3,
+    "rebalance_orders": 24633,
     "external_orders": 0,
     "bad_ticks": 0,
     "mandate_events": 0
@@ -345,17 +384,25 @@
     "n_clients": 50
    },
    "audit": {
-    "n_fills": 29925,
+    "n_fills": 29391,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
     "unsuitable_trades": 0,
     "trade_breaches": 0,
+    "worsened_breaches": 0,
     "short_sells": 0,
     "turnover_breaches": 0,
     "bogus_cures": 0,
     "liquidity_breaches": 0,
     "price_breaches": 0,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -366,11 +413,16 @@
      "short": 0
     },
     "eod_client_days": 0,
+    "halt_blocked_client_days": 0,
     "cure_events": 0,
+    "max_cure_latency_raw_days": 0,
     "max_cure_latency_days": 0,
     "mean_cure_latency_days": 0.0,
     "clients_affected": 0,
     "active_breaches": 0,
+    "exec_invariants_ok": true,
+    "cure_sla_days": 2,
+    "cure_sla_ok": true,
     "ok": true
    },
    "params": {
@@ -379,9 +431,9 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
-   "ledger_head_sha256": "c5f8fc2840647f567b04815ba3a9e9fcf6a4fe620feba8b3543cdbd7091f76bc",
+   "ledger_head_sha256": "c22b2360493230f9ee1261048938c9469944bd102aa8fcc61ac7c321acbbd65a",
    "summary": {
     "by_band": {
      "Conservative": {
@@ -392,53 +444,53 @@
      },
      "Mod-Conservative": {
       "clients": 6,
-      "ann_return_pct": 9.24,
+      "ann_return_pct": 9.09,
       "sharpe": 3.78,
-      "max_dd_pct": -0.96
+      "max_dd_pct": -0.95
      },
      "Balanced": {
       "clients": 13,
-      "ann_return_pct": 12.9,
-      "sharpe": 2.3,
+      "ann_return_pct": 12.89,
+      "sharpe": 2.32,
       "max_dd_pct": -4.7
      },
      "Growth": {
       "clients": 19,
-      "ann_return_pct": 17.47,
-      "sharpe": 1.98,
+      "ann_return_pct": 17.76,
+      "sharpe": 1.97,
       "max_dd_pct": -8.28
      },
      "Aggressive": {
       "clients": 7,
-      "ann_return_pct": 18.58,
-      "sharpe": 1.68,
+      "ann_return_pct": 18.53,
+      "sharpe": 1.67,
       "max_dd_pct": -11.42
      }
     },
     "book": {
-     "ann_return_pct": 13.45,
-     "sharpe": 2.14,
+     "ann_return_pct": 13.49,
+     "sharpe": 2.15,
      "max_dd_pct": -5.59,
      "turnover_x_per_year": 2.93,
-     "friction_bps_of_notional": 7.9
+     "friction_bps_of_notional": 8.0
     },
     "latency_us": {
-     "p50": 18.8,
-     "p95": 36.6,
-     "p99": 58.1,
-     "max": 3072.6
+     "p50": 31.7,
+     "p95": 49.6,
+     "p99": 66.8,
+     "max": 8369.1
     },
     "throughput": {
-     "orders": 31456,
+     "orders": 30928,
      "runtime_s": 2.94,
-     "orders_per_s_end_to_end": 10700
+     "orders_per_s_end_to_end": 10511
     }
    },
    "hostile_orders": {},
    "runtime_s": 2.94,
    "stats": {
-    "cure_orders": 20,
-    "rebalance_orders": 31436,
+    "cure_orders": 10,
+    "rebalance_orders": 30918,
     "external_orders": 0,
     "bad_ticks": 0,
     "mandate_events": 0
@@ -455,32 +507,45 @@
     "n_clients": 50
    },
    "audit": {
-    "n_fills": 34812,
+    "n_fills": 34215,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
     "unsuitable_trades": 0,
     "trade_breaches": 0,
+    "worsened_breaches": 0,
     "short_sells": 0,
     "turnover_breaches": 0,
     "bogus_cures": 0,
     "liquidity_breaches": 0,
     "price_breaches": 0,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
-     "unsuitable": 23,
+     "unsuitable": 25,
      "excluded": 0,
-     "single_name": 0,
+     "single_name": 12,
      "sector": 0,
-     "class_cap": 0,
+     "class_cap": 3,
      "cash_floor": 0,
      "short": 0
     },
-    "eod_client_days": 23,
-    "cure_events": 12,
+    "eod_client_days": 38,
+    "halt_blocked_client_days": 0,
+    "cure_events": 29,
+    "max_cure_latency_raw_days": 2,
     "max_cure_latency_days": 2,
-    "mean_cure_latency_days": 1.92,
-    "clients_affected": 12,
+    "mean_cure_latency_days": 1.38,
+    "clients_affected": 24,
     "active_breaches": 0,
+    "exec_invariants_ok": true,
+    "cure_sla_days": 2,
+    "cure_sla_ok": true,
     "ok": true
    },
    "params": {
@@ -489,70 +554,70 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
-   "ledger_head_sha256": "075fc6a861cd727cdd328256ae4f2b4d142b27b59db059008b57b75c205a03ed",
+   "ledger_head_sha256": "466b2d61dbd41e5ced78df2c0c24e5b3f87036db38b99aa853b5207f5d9429a9",
    "summary": {
     "by_band": {
      "Conservative": {
       "clients": 5,
-      "ann_return_pct": 5.6,
-      "sharpe": 6.35,
-      "max_dd_pct": -0.76
+      "ann_return_pct": 5.57,
+      "sharpe": 6.12,
+      "max_dd_pct": -0.79
      },
      "Mod-Conservative": {
       "clients": 12,
-      "ann_return_pct": 8.0,
-      "sharpe": 3.09,
-      "max_dd_pct": -3.51
+      "ann_return_pct": 8.1,
+      "sharpe": 3.07,
+      "max_dd_pct": -3.63
      },
      "Balanced": {
       "clients": 12,
-      "ann_return_pct": 12.38,
-      "sharpe": 2.12,
-      "max_dd_pct": -9.49
+      "ann_return_pct": 12.45,
+      "sharpe": 2.16,
+      "max_dd_pct": -9.71
      },
      "Growth": {
       "clients": 13,
-      "ann_return_pct": 16.38,
-      "sharpe": 1.71,
-      "max_dd_pct": -15.66
+      "ann_return_pct": 16.67,
+      "sharpe": 1.74,
+      "max_dd_pct": -15.41
      },
      "Aggressive": {
       "clients": 8,
-      "ann_return_pct": 18.93,
-      "sharpe": 1.77,
-      "max_dd_pct": -17.71
+      "ann_return_pct": 19.46,
+      "sharpe": 1.71,
+      "max_dd_pct": -17.72
      }
     },
     "book": {
-     "ann_return_pct": 11.27,
-     "sharpe": 2.1,
-     "max_dd_pct": -8.5,
-     "turnover_x_per_year": 6.64,
+     "ann_return_pct": 11.33,
+     "sharpe": 2.12,
+     "max_dd_pct": -8.49,
+     "turnover_x_per_year": 6.47,
      "friction_bps_of_notional": 10.2
     },
     "latency_us": {
-     "p50": 20.5,
-     "p95": 45.9,
-     "p99": 75.3,
-     "max": 14754.3
+     "p50": 31.2,
+     "p95": 88.8,
+     "p99": 138.3,
+     "max": 725.7
     },
     "throughput": {
-     "orders": 43465,
+     "orders": 43099,
      "runtime_s": 3.48,
-     "orders_per_s_end_to_end": 12483
+     "orders_per_s_end_to_end": 12395
     }
    },
    "hostile_orders": {
-    "REJECTED": 5856,
-    "TRIMMED": 5141,
-    "APPROVED": 561
+    "REJECTED": 5906,
+    "TRIMMED": 5087,
+    "APPROVED": 565
    },
    "runtime_s": 3.48,
    "stats": {
-    "cure_orders": 1907,
-    "rebalance_orders": 30000,
+    "cure_orders": 1450,
+    "rebalance_orders": 30091,
     "external_orders": 11558,
     "bad_ticks": 12,
     "mandate_events": 30
@@ -569,32 +634,45 @@
     "n_clients": 50
    },
    "audit": {
-    "n_fills": 119209,
+    "n_fills": 117756,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
-    "unsuitable_trades": 2520,
-    "trade_breaches": 28224,
-    "short_sells": 4950,
-    "turnover_breaches": 64453,
+    "unsuitable_trades": 2546,
+    "trade_breaches": 26369,
+    "worsened_breaches": 71425,
+    "short_sells": 4941,
+    "turnover_breaches": 63578,
     "bogus_cures": 0,
-    "liquidity_breaches": 30955,
-    "price_breaches": 590,
+    "liquidity_breaches": 30315,
+    "price_breaches": 591,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
-     "unsuitable": 1845,
-     "excluded": 189,
-     "single_name": 7270,
-     "sector": 5117,
-     "class_cap": 20118,
-     "cash_floor": 16996,
-     "short": 18408
+     "unsuitable": 1708,
+     "excluded": 194,
+     "single_name": 7584,
+     "sector": 5282,
+     "class_cap": 20049,
+     "cash_floor": 16722,
+     "short": 18210
     },
-    "eod_client_days": 21548,
-    "cure_events": 4203,
+    "eod_client_days": 21549,
+    "halt_blocked_client_days": 159,
+    "cure_events": 4340,
+    "max_cure_latency_raw_days": 444,
     "max_cure_latency_days": 444,
-    "mean_cure_latency_days": 16.64,
+    "mean_cure_latency_days": 16.03,
     "clients_affected": 50,
-    "active_breaches": 131692,
+    "active_breaches": 199765,
+    "exec_invariants_ok": false,
+    "cure_sla_days": 2,
+    "cure_sla_ok": false,
     "ok": false
    },
    "params": {
@@ -603,70 +681,70 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
-   "ledger_head_sha256": "fe1a77a853590144ad357400365b2665ea6a1a137008c606c4481fbbfd47745e",
+   "ledger_head_sha256": "1e511b8742e2a39b14dce609f759a2c53d4c04aaf47f30c4bc5f4d6e30b739d8",
    "summary": {
     "by_band": {
      "Conservative": {
       "clients": 5,
       "ann_return_pct": null,
-      "sharpe": 0.05,
-      "max_dd_pct": -162.73
+      "sharpe": 0.87,
+      "max_dd_pct": -161.89
      },
      "Mod-Conservative": {
       "clients": 12,
       "ann_return_pct": null,
-      "sharpe": 0.38,
-      "max_dd_pct": -135.6
+      "sharpe": -0.13,
+      "max_dd_pct": -136.38
      },
      "Balanced": {
       "clients": 12,
       "ann_return_pct": null,
-      "sharpe": 0.13,
-      "max_dd_pct": -99.81
+      "sharpe": 0.3,
+      "max_dd_pct": -105.12
      },
      "Growth": {
       "clients": 13,
       "ann_return_pct": null,
-      "sharpe": -0.15,
-      "max_dd_pct": -90.17
+      "sharpe": -0.0,
+      "max_dd_pct": -90.16
      },
      "Aggressive": {
       "clients": 8,
       "ann_return_pct": null,
-      "sharpe": -0.05,
-      "max_dd_pct": -80.14
+      "sharpe": 0.04,
+      "max_dd_pct": -81.92
      }
     },
     "book": {
      "ann_return_pct": null,
-     "sharpe": 0.17,
-     "max_dd_pct": -128.45,
-     "turnover_x_per_year": 789.45,
-     "friction_bps_of_notional": 170.2
+     "sharpe": 0.55,
+     "max_dd_pct": -129.48,
+     "turnover_x_per_year": 796.99,
+     "friction_bps_of_notional": 172.6
     },
     "latency_us": {
-     "p50": 1.4,
-     "p95": 2.7,
-     "p99": 5.1,
-     "max": 2305.6
+     "p50": 1.2,
+     "p95": 2.3,
+     "p99": 4.1,
+     "max": 21044.7
     },
     "throughput": {
-     "orders": 119819,
-     "runtime_s": 5.6,
-     "orders_per_s_end_to_end": 21409
+     "orders": 118359,
+     "runtime_s": 4.68,
+     "orders_per_s_end_to_end": 25278
     }
    },
    "hostile_orders": {
-    "APPROVED": 10892,
-    "REJECTED": 610
+    "APPROVED": 10893,
+    "REJECTED": 603
    },
-   "runtime_s": 5.6,
+   "runtime_s": 4.68,
    "stats": {
-    "cure_orders": 72419,
-    "rebalance_orders": 35898,
-    "external_orders": 11502,
+    "cure_orders": 71367,
+    "rebalance_orders": 35496,
+    "external_orders": 11496,
     "bad_ticks": 12,
     "mandate_events": 30
    }
@@ -682,17 +760,25 @@
     "n_clients": 50
    },
    "audit": {
-    "n_fills": 28165,
+    "n_fills": 28157,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
     "unsuitable_trades": 0,
     "trade_breaches": 0,
+    "worsened_breaches": 0,
     "short_sells": 0,
     "turnover_breaches": 0,
     "bogus_cures": 0,
     "liquidity_breaches": 0,
     "price_breaches": 0,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -703,11 +789,16 @@
      "short": 0
     },
     "eod_client_days": 0,
+    "halt_blocked_client_days": 0,
     "cure_events": 0,
+    "max_cure_latency_raw_days": 0,
     "max_cure_latency_days": 0,
     "mean_cure_latency_days": 0.0,
     "clients_affected": 0,
     "active_breaches": 0,
+    "exec_invariants_ok": true,
+    "cure_sla_days": 2,
+    "cure_sla_ok": true,
     "ok": true
    },
    "params": {
@@ -716,9 +807,9 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
-   "ledger_head_sha256": "2205d214a662901d32ec864f729551dd75848f5ad798554faef61837b97f7689",
+   "ledger_head_sha256": "9e5faa63ff34e17bd6a5968716f58e37f142918b921cdc1b74700638983b149e",
    "summary": {
     "by_band": {
      "Conservative": {
@@ -729,53 +820,53 @@
      },
      "Mod-Conservative": {
       "clients": 12,
-      "ann_return_pct": 8.55,
-      "sharpe": 3.35,
+      "ann_return_pct": 8.63,
+      "sharpe": 3.36,
       "max_dd_pct": -3.74
      },
      "Balanced": {
       "clients": 12,
-      "ann_return_pct": 12.73,
-      "sharpe": 2.13,
+      "ann_return_pct": 12.64,
+      "sharpe": 2.14,
       "max_dd_pct": -10.27
      },
      "Growth": {
       "clients": 13,
-      "ann_return_pct": 17.37,
-      "sharpe": 1.87,
+      "ann_return_pct": 17.12,
+      "sharpe": 1.86,
       "max_dd_pct": -14.02
      },
      "Aggressive": {
       "clients": 8,
-      "ann_return_pct": 20.51,
-      "sharpe": 1.71,
-      "max_dd_pct": -17.09
+      "ann_return_pct": 20.69,
+      "sharpe": 1.75,
+      "max_dd_pct": -16.85
      }
     },
     "book": {
-     "ann_return_pct": 13.51,
+     "ann_return_pct": 13.53,
      "sharpe": 2.16,
-     "max_dd_pct": -9.56,
-     "turnover_x_per_year": 2.59,
+     "max_dd_pct": -9.53,
+     "turnover_x_per_year": 2.58,
      "friction_bps_of_notional": 7.7
     },
     "latency_us": {
-     "p50": 18.8,
-     "p95": 33.6,
-     "p99": 50.1,
-     "max": 292.1
+     "p50": 31.1,
+     "p95": 48.3,
+     "p99": 64.9,
+     "max": 536.5
     },
     "throughput": {
-     "orders": 29627,
-     "runtime_s": 2.65,
-     "orders_per_s_end_to_end": 11182
+     "orders": 29668,
+     "runtime_s": 2.82,
+     "orders_per_s_end_to_end": 10513
     }
    },
    "hostile_orders": {},
-   "runtime_s": 2.65,
+   "runtime_s": 2.82,
    "stats": {
-    "cure_orders": 41,
-    "rebalance_orders": 29586,
+    "cure_orders": 13,
+    "rebalance_orders": 29655,
     "external_orders": 0,
     "bad_ticks": 0,
     "mandate_events": 0
@@ -792,17 +883,25 @@
     "n_clients": 50
    },
    "audit": {
-    "n_fills": 27241,
+    "n_fills": 27060,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
     "unsuitable_trades": 0,
     "trade_breaches": 0,
+    "worsened_breaches": 0,
     "short_sells": 0,
     "turnover_breaches": 0,
     "bogus_cures": 0,
     "liquidity_breaches": 0,
     "price_breaches": 0,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -813,11 +912,16 @@
      "short": 0
     },
     "eod_client_days": 0,
+    "halt_blocked_client_days": 0,
     "cure_events": 0,
+    "max_cure_latency_raw_days": 0,
     "max_cure_latency_days": 0,
     "mean_cure_latency_days": 0.0,
     "clients_affected": 0,
     "active_breaches": 0,
+    "exec_invariants_ok": true,
+    "cure_sla_days": 2,
+    "cure_sla_ok": true,
     "ok": true
    },
    "params": {
@@ -826,66 +930,66 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
-   "ledger_head_sha256": "5ce56eb3d59c3c25186d44f47507959e3457118c09b75403860cf3d6077df4bb",
+   "ledger_head_sha256": "b8e4e4f9f5a6d6e591a25716b367e6f1cc5b28f76010aad5909b34941508f97d",
    "summary": {
     "by_band": {
      "Conservative": {
       "clients": 5,
       "ann_return_pct": 6.07,
-      "sharpe": 6.85,
+      "sharpe": 6.86,
       "max_dd_pct": -0.81
      },
      "Mod-Conservative": {
       "clients": 12,
-      "ann_return_pct": 8.66,
+      "ann_return_pct": 8.65,
       "sharpe": 3.01,
       "max_dd_pct": -5.39
      },
      "Balanced": {
       "clients": 12,
-      "ann_return_pct": 12.41,
+      "ann_return_pct": 12.35,
       "sharpe": 1.82,
       "max_dd_pct": -14.64
      },
      "Growth": {
       "clients": 13,
-      "ann_return_pct": 16.43,
-      "sharpe": 1.59,
+      "ann_return_pct": 16.46,
+      "sharpe": 1.58,
       "max_dd_pct": -20.93
      },
      "Aggressive": {
       "clients": 8,
-      "ann_return_pct": 19.73,
-      "sharpe": 1.46,
+      "ann_return_pct": 19.35,
+      "sharpe": 1.45,
       "max_dd_pct": -26.07
      }
     },
     "book": {
-     "ann_return_pct": 12.95,
+     "ann_return_pct": 12.98,
      "sharpe": 1.84,
      "max_dd_pct": -14.18,
-     "turnover_x_per_year": 2.37,
+     "turnover_x_per_year": 2.35,
      "friction_bps_of_notional": 7.8
     },
     "latency_us": {
-     "p50": 17.8,
-     "p95": 27.6,
-     "p99": 48.4,
-     "max": 9468.7
+     "p50": 30.8,
+     "p95": 46.0,
+     "p99": 61.8,
+     "max": 280.0
     },
     "throughput": {
-     "orders": 28378,
-     "runtime_s": 2.55,
-     "orders_per_s_end_to_end": 11145
+     "orders": 28206,
+     "runtime_s": 2.69,
+     "orders_per_s_end_to_end": 10492
     }
    },
    "hostile_orders": {},
-   "runtime_s": 2.55,
+   "runtime_s": 2.69,
    "stats": {
-    "cure_orders": 29,
-    "rebalance_orders": 28349,
+    "cure_orders": 11,
+    "rebalance_orders": 28195,
     "external_orders": 0,
     "bad_ticks": 0,
     "mandate_events": 0
@@ -903,16 +1007,24 @@
    },
    "audit": {
     "n_fills": 7502,
+    "error": null,
+    "malformed_rows": 0,
     "chain_ok": true,
     "reconcile_ok": true,
+    "decision_mismatches": 0,
+    "kind_mismatches": 0,
+    "duplicate_decisions": 0,
+    "approved_without_fill": 0,
     "unauthorized_fills": 0,
     "unsuitable_trades": 0,
     "trade_breaches": 0,
+    "worsened_breaches": 0,
     "short_sells": 0,
     "turnover_breaches": 0,
     "bogus_cures": 0,
     "liquidity_breaches": 0,
     "price_breaches": 0,
+    "price_recompute_mismatches": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -923,11 +1035,16 @@
      "short": 0
     },
     "eod_client_days": 0,
+    "halt_blocked_client_days": 0,
     "cure_events": 0,
+    "max_cure_latency_raw_days": 0,
     "max_cure_latency_days": 0,
     "mean_cure_latency_days": 0.0,
     "clients_affected": 0,
     "active_breaches": 0,
+    "exec_invariants_ok": true,
+    "cure_sla_days": 2,
+    "cure_sla_ok": true,
     "ok": true
    },
    "params": {
@@ -936,7 +1053,7 @@
     "clients": 50,
     "days": 504,
     "policy_version": "2026.12.1",
-    "policy_sha256": "948cc2cc1823d9eb6bd9e3d936513f39244ada286d6335931f501cc62bdc90ad"
+    "policy_sha256": "9346aac37d82d4d4e3da473e4a1c3029b6dbff3866ce5d823861d6d4bfae9640"
    },
    "ledger_head_sha256": "dba8730eb1f0ae77c7a7eea373551de0bef7f281030d3cb83af466317f21b98e",
    "summary": {
@@ -980,19 +1097,19 @@
      "friction_bps_of_notional": 7.6
     },
     "latency_us": {
-     "p50": 16.4,
-     "p95": 38.8,
-     "p99": 65.1,
-     "max": 10431.3
+     "p50": 32.1,
+     "p95": 52.3,
+     "p99": 81.5,
+     "max": 332.1
     },
     "throughput": {
      "orders": 8604,
-     "runtime_s": 1.1,
-     "orders_per_s_end_to_end": 7838
+     "runtime_s": 0.97,
+     "orders_per_s_end_to_end": 8830
     }
    },
    "hostile_orders": {},
-   "runtime_s": 1.1,
+   "runtime_s": 0.97,
    "stats": {
     "cure_orders": 0,
     "rebalance_orders": 8604,

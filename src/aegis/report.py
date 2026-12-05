@@ -27,11 +27,13 @@ def write_html(path, pol, recs) -> None:
     rows = ""
     for r in recs:
         a = r["audit"]
-        ok = "PASS" if a["ok"] else "FAIL"
-        cls = "ok" if a["ok"] else "bad"
+        ok = "PASS" if a["exec_invariants_ok"] else "FAIL"
+        cls = "ok" if a["exec_invariants_ok"] else "bad"
+        sla = "PASS" if a["cure_sla_ok"] else "FAIL"
         rows += (f"<tr><td>{html.escape(r['name'])}</td><td>{a['n_fills']:,}</td><td>{a['active_breaches']:,}</td>"
                  f"<td>{a['eod_client_days']}</td><td>{a['max_cure_latency_days']}</td>"
-                 f"<td>{'yes' if a['chain_ok'] and a['reconcile_ok'] else 'NO'}</td><td class='{cls}'>{ok}</td></tr>")
+                 f"<td>{'yes' if a['chain_ok'] and a['reconcile_ok'] else 'NO'}</td><td class='{cls}'>{ok}</td>"
+                 f"<td class='{'ok' if a['cure_sla_ok'] else 'bad'}'>{sla}</td></tr>")
     perf = ""
     base = recs[0]["summary"]
     for name, v in base["by_band"].items():
@@ -51,7 +53,7 @@ td:first-child,th:first-child{{text-align:left}}.ok{{color:#16a34a;font-weight:6
 <h1>Aegis: autonomous portfolio management, audited</h1>
 <p class="mut">Policy {html.escape(pol.version)} [{pol.digest}] &middot; 50 clients &middot; 504 trading days &middot; synthetic seeded market</p>
 <h2>Invariants (independent auditor)</h2>
-<table><tr><th>Run</th><th>Fills</th><th>Trade-level breaches</th><th>EoD exceedance client-days</th><th>Max cure days</th><th>Replay + hash chain</th><th></th></tr>{rows}</table>
+<table><tr><th>Run</th><th>Fills</th><th>Trade-level breaches</th><th>EoD exceedance client-days</th><th>Max cure days</th><th>Replay + hash chain</th><th>Execution invariants</th><th>Cure SLA</th></tr>{rows}</table>
 <p class="mut">Trade-level = a fill that created or worsened a breach, bought something unsuitable, shorted, or broke turnover/liquidity.
 EoD exceedances are market- or mandate-induced (price jump, rating downgrade, risk-profile cut) and are cured by forced sells.</p>
 <h2>Performance, base run (net of fees and slippage; rf = 0)</h2>
