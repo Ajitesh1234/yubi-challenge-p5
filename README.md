@@ -26,7 +26,7 @@ Exit codes: `0` all good, `1` an execution invariant was broken, `2` only the pa
                        Auditor (independent re-implementation: replay + every fill + every client-day)
 ```
 * **Timing is causal:** planners (alpha, regime, construction, cure) see market data through the previous close plus reference data effective at the open (mandates, KYC, ratings); fills happen at day t's price; the gate checks the execution-time state. A breach first seen at a close is cured the next day.
-* **No fill may worsen any violation** (exact integer severity, fees and slippage included). Genuine cures are judged on the violations they trade, because a strict global rule would deadlock when two violations coexist.
+* **Ordinary fills may not worsen any violation** (exact integer severity, fees and slippage included). Genuine cures are judged on the violations they trade, because a strict global rule would deadlock when two violations coexist.
 * **Privileges:** only internal agents can hold cure privileges; an external order labelled "cure" is an ordinary sell (the auditor enforces it from the decision's origin).
 * **Cures:** a genuine cure (sell of an ineligible position or one in actual violation) is judged on the violations it trades, and may never create a NEW violation anywhere (nudging an unrelated existing one by friction is counted and reported); a pre-emptive early-warning cure gets no relaxation; the gate re-derives entitlement, so labels are not trusted.
 * **Two verdicts:** execution invariants (what the system did) and cure SLA (market-induced exceedances cured within 2 tradable days; a halted position pauses the clock).
