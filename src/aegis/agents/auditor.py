@@ -27,7 +27,7 @@ _KEYS = ("n_fills", "chain_ok", "reconcile_ok", "unauthorized_fills", "decision_
          "unsuitable_trades", "trade_breaches", "worsened_breaches", "short_sells", "turnover_breaches",
          "bogus_cures", "liquidity_breaches", "price_breaches", "active_breaches", "eod_client_days", "cure_events",
          "max_cure_latency_days", "mean_cure_latency_days", "clients_affected", "open_events_at_end",
-         "max_open_age_days", "halt_blocked_client_days", "max_cure_latency_raw_days")
+         "max_open_age_days", "halt_blocked_client_days", "max_cure_latency_raw_days", "cure_friction_increases")
 
 
 def _failed(msg: str, **extra) -> dict:
@@ -88,6 +88,21 @@ def cure_scope(kind, side, pre_keys, unsuit, excluded, i, sec, kc):
         return None
     full = {("S", i), ("K", kc), ("C",)} | ({("X", sec)} if sec >= 0 else set())
     return full if (unsuit or excluded or any(k in pre_keys for k in full)) else None
+
+
+def cure_worsening(pre: dict, post: dict, scope):
+    """Exact severity comparison for one fill. scope None: every violation. Genuine cure (scope = groups it trades):
+    violations IN scope may not increase; a violation OUTSIDE scope may not be newly CREATED; an unrelated violation that
+    already existed may rise by execution friction alone, which is counted and reported, not hidden.
+    Returns (worsened_in_scope_or_new, friction_only_increases)."""
+    bad = friction = 0
+    for key, sev in post.items():
+        before = pre.get(key, 0)
+        if scope is None or key in scope or key not in pre:
+            bad += sev > before
+        elif sev > before:
+            friction += 1
+    return int(bad > 0), friction
 
 
 def cure_events(kinds: dict, pauses: dict):
@@ -155,7 +170,7 @@ def _audit(res) -> dict:
         mism = ((d[:, 0] != A["day"]) | (d[:, 1] != A["client"]) | (d[:, 2] != A["instr"]) | (d[:, 3] != A["side"])
                 | (d[:, 5] != A["qty"]) | (d[:, 4] < d[:, 5]) | ~status_ok[ids])
         k_f, k_d, org = A["kind"], d[:, 6], d[:, 7]
-        kmis = (((k_f == 1) & (k_d != 1)) | ((k_f == 2) & ((k_d != 2) | (org != 1)))
+        kmis = (((k_f == 1) & ((k_d != 1) | (org != 0))) | ((k_f == 2) & ((k_d != 2) | (org != 1)))
                 | ((k_f == 0) & ~np.isin(k_d, (0, 1))) | ((org == 0) & ~np.isin(k_d, (0, 1))))
         out["decision_mismatches"] = int(mism.sum())
         out["kind_mismatches"] = int(kmis.sum())
@@ -180,6 +195,7 @@ def _audit(res) -> dict:
     notexempt = ~pol.exempt[cls_of]
     mrg = pol.margin_bps
     cur_day, turn, shares = -1, {}, np.zeros(N, dtype=np.int64)
+    friction_incs = 0
     for k in range(n):
         t, c, i, side, n_, ep, fee_, kind = (int(A["day"][k]), int(A["client"][k]), int(A["instr"][k]),
                                              int(A["side"][k]), int(A["qty"][k]), int(A["px"][k]),
@@ -225,12 +241,14 @@ def _audit(res) -> dict:
         # exact severity comparison, pre vs post, per constraint. Ordinary fills: every violation. Genuine cures: the
         # violations of the groups they trade (others move by execution friction alone, which cannot be avoided).
         scope = cure_scope(kind, side, pre.keys(), unsuit, excluded, i, sec, kc)
-        if any(sev > pre.get(key, 0) for key, sev in post.items() if scope is None or key in scope):
-            cnt["worsened_breaches"] += 1
+        worse, fr = cure_worsening(pre, post, scope)
+        cnt["worsened_breaches"] += worse
+        friction_incs += fr
         if side > 0:                  # a buy may not leave ANY limit touching its own instrument breached, even if it was before
             own = {("S", i), ("K", kc), ("C",)} | ({("X", sec)} if sec >= 0 else set())
             cnt["trade_breaches"] += int(any(key in own for key in post))
     out.update(cnt)
+    out["cure_friction_increases"] = friction_incs   # genuine cures that nudged an unrelated, pre-existing violation (friction only)
 
     # ---------- D. end-of-day exceedances (vectorised) - PASSIVE, reported against the remediation SLA
     sl = slice(WARMUP, T)

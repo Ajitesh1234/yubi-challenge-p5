@@ -2,12 +2,13 @@
 Yubi Engineering Campus Challenge, **Problem 5: Autonomous Portfolio Management System**.
 50 client accounts, 504 simulated trading days, several cooperating agents, zero compliance breaches.
 
-## Run it (one command, under a minute)
+## Run it (one command)
 ```bash
-make run            # docker build + run, writes reports/results.json and reports/report.html
+make run            # docker build + quick demo (about 30 s): base, stress with hostile agent, gate-off ablation, audit
+make run-full       # adds 3 unseen seeds and the crash baselines (about 1 minute)
 ```
-Without Docker (Windows, macOS, Linux): `pip install --require-hashes -r requirements.txt -r requirements-dev.txt && make run-local` (or `PYTHONPATH=src python -m aegis demo`).
-Tests: `make test` (83 tests, about 30 s). Scale benchmark: `make bench` (writes `reports/bench.txt`). Ledger check: `make verify`.
+Without Docker (Windows, macOS, Linux): `pip install --require-hashes -r requirements.txt -r requirements-dev.txt && make run-local` (or `PYTHONPATH=src python -m aegis demo --quick`; drop `--quick` for the full demo).
+Tests: `make test` (89 tests, about 35 s). Scale benchmark: `make bench` (writes `reports/bench.txt`). Ledger check: `make verify`.
 Exit codes: `0` all good, `1` an execution invariant was broken, `2` only the passive cure SLA was missed.
 
 ## How it works (plain words)
@@ -26,7 +27,8 @@ Exit codes: `0` all good, `1` an execution invariant was broken, `2` only the pa
 ```
 * **Timing is causal:** planners (alpha, regime, construction, cure) see market data through the previous close plus reference data effective at the open (mandates, KYC, ratings); fills happen at day t's price; the gate checks the execution-time state. A breach first seen at a close is cured the next day.
 * **No fill may worsen any violation** (exact integer severity, fees and slippage included). Genuine cures are judged on the violations they trade, because a strict global rule would deadlock when two violations coexist.
-* **Cures:** a genuine cure (sell of an ineligible position or one in actual violation) is judged on the violations it trades; a pre-emptive early-warning cure gets no relaxation; the gate re-derives entitlement, so labels are not trusted.
+* **Privileges:** only internal agents can hold cure privileges; an external order labelled "cure" is an ordinary sell (the auditor enforces it from the decision's origin).
+* **Cures:** a genuine cure (sell of an ineligible position or one in actual violation) is judged on the violations it trades, and may never create a NEW violation anywhere (nudging an unrelated existing one by friction is counted and reported); a pre-emptive early-warning cure gets no relaxation; the gate re-derives entitlement, so labels are not trusted.
 * **Two verdicts:** execution invariants (what the system did) and cure SLA (market-induced exceedances cured within 2 tradable days; a halted position pauses the clock).
 * **Policy is data:** `config/policy.yaml`. Change a limit, re-run, the guarantees still hold.
 * **Money is integer paise.** No floats on the money path.

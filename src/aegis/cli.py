@@ -90,13 +90,15 @@ def cmd_demo(args) -> int:
         return rec
 
     go("base (seed 7)", "base", 7)
-    for s in (101, 202, 303):
-        go(f"out-of-sample base (seed {s})", "base", s)
+    if not args.quick:
+        for s in (101, 202, 303):
+            go(f"out-of-sample base (seed {s})", "base", s)
     go("ALL stress + rogue agent (seed 11)", "all", 11)
     go("ABLATION: same, gate OFF", "all", 11, expect_clean=False, gate=False)
-    for nm, kw in (("crash: full system", {}), ("crash: no regime agent", dict(regime=False)),
-                   ("crash: no alpha agent", dict(alpha=False))):
-        go(nm, "crash", 11, **kw)
+    if not args.quick:
+        for nm, kw in (("crash: full system", {}), ("crash: no regime agent", dict(regime=False)),
+                       ("crash: no alpha agent", dict(alpha=False))):
+            go(nm, "crash", 11, **kw)
 
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -105,13 +107,13 @@ def cmd_demo(args) -> int:
         dict(policy=dict(version=pol.version, sha256=pol.digest_full), runs=[{k: v for k, v in r.items() if k != "curve"}
                                                                            for r in recs])), indent=1, allow_nan=False))
     write_html(out / "report.html", pol, recs, keep["stress"])
-    main = recs[4]
+    main = next(r for r in recs if r["name"].startswith("ALL stress"))
     print(f"\nHostile orders in the stress run: {main['hostile_orders']}  (benign ones may be approved)")
-    ab = recs[5]["audit"]
+    ab = next(r for r in recs if r["name"].startswith("ABLATION"))["audit"]
     print(f"Without the gate the same run commits {ab['active_breaches']:,} trade-level breaches "
           f"({ab['short_sells']:,} shorts, {ab['unsuitable_trades']:,} unsuitable trades).")
     print(f"\nWrote {out/'results.json'}, {out/'report.html'}, ledger_/decisions_stress_seed11.csv.gz")
-    print(f"Stress ledger head (sha256): {recs[4]['ledger_head_sha256']}   verify: python -m aegis verify")
+    print(f"Stress ledger head (sha256): {main['ledger_head_sha256']}   verify: python -m aegis verify")
     print("EXECUTION INVARIANTS:", "FAIL - a rule was broken by a fill" if failed else "PASS - no fill broke any rule")
     print("PASSIVE CURE SLA    :", "FAIL - an exceedance outlived the SLA" if sla_failed else
           f"PASS - every market/mandate-induced exceedance cured within {CURE_SLA_DAYS} tradable days")
@@ -212,6 +214,7 @@ def main(argv=None) -> int:
     d.add_argument("--clients", type=int, default=50)
     d.add_argument("--days", type=int, default=504)
     d.add_argument("--out", default="reports")
+    d.add_argument("--quick", action="store_true", help="3 runs (base, stress, gate-off ablation): about 20-30 s")
     r = sub.add_parser("run", help="single run, JSON output")
     r.add_argument("--scenario", default="all", choices=["base", "crash", "rating_shock", "mandate", "faults", "rogue", "all"])
     r.add_argument("--seed", type=int, default=7)

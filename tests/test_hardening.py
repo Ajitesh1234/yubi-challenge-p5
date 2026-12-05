@@ -3,6 +3,7 @@ import copy
 import csv
 import gzip
 import json
+import pathlib
 
 import numpy as np
 import pytest
@@ -410,3 +411,111 @@ def test_position_halted_until_the_end_is_an_open_event_with_a_paused_clock():
     assert a["open_events_at_end"] >= 1 and a["halt_blocked_client_days"] > 0
     assert a["max_cure_latency_raw_days"] >= 100 and a["max_cure_latency_days"] <= a["cure_sla_days"]
     assert a["cure_sla_ok"]                                                     # the clock was paused, and it is reported
+
+
+# =============================================================== untrusted agents hold NO cure privileges
+from fractions import Fraction  # noqa: E402
+
+from aegis.agents.auditor import cure_worsening  # noqa: E402
+
+
+def early_warning_world():
+    """Client 0 (band 3) holds one equity at 9.9% of NAV: inside the early-warning band, NOT a violation."""
+    pol, uni, md, cl, book, gate = make_world()
+    cl.band[:, 0] = 3
+    px = md.px[T0]
+    x = pick(uni, md, cl, 0, cls=0, rating_max=4)
+    book.cash[0] = int(cl.cash0[0]) * 50
+    book.qty[0, x] = int(0.099 * int(book.cash[0]) / 0.901) // int(px[x])
+    v = book.qty[0] * px
+    nav = int(book.cash[0] + v.sum())
+    assert 0.0975 < v[x] / nav < 0.10 and gate.cure_excess(0, x, v, nav) > 0
+    return pol, uni, md, cl, book, gate, x
+
+
+def test_external_agent_cannot_obtain_cure_privileges_on_an_early_warning_holding():
+    pol, uni, md, cl, book, gate, x = early_warning_world()
+    o = Order(0, x, -1, 100, int(md.px[T0, x]), KIND_CURE)
+    internal = gate.review(o, origin=0)
+    external = gate.review(o, origin=1)
+    assert internal.approved > 0 and internal.exempt_all                 # the internal cure planner gets the privilege
+    assert external.approved > 0 and not external.exempt_all             # an impersonator gets an ordinary sell
+
+
+def test_external_agent_cannot_obtain_cure_privileges_on_an_actually_unsuitable_holding():
+    pol, uni, md, cl, book, gate = make_world()
+    cl.band[:, 0] = 1                                                    # conservative: equities are unsuitable
+    x = pick(uni, md, cl, 0, cls=0, rating_max=5)
+    px = int(md.px[T0, x])
+    book.cash[0] = int(cl.cash0[0]) * 2000                               # huge NAV: turnover is not what binds
+    adv = int(md.adv[T0, x])
+    book.qty[0, x] = int(0.10 * adv)                                     # 10% of ADV: above the normal 5% budget
+    o = Order(0, x, -1, int(0.10 * adv), px, KIND_CURE)
+    internal = gate.review(o, origin=0)
+    external = gate.review(o, origin=1)
+    assert internal.approved == int(0.10 * adv) and internal.exempt_all  # cure budget (15% of ADV)
+    normal_room = adv * pol.participation_bps // 10_000
+    assert external.approved == normal_room < internal.approved          # normal 5% budget only
+    assert not external.exempt_all
+
+
+def test_auditor_rejects_a_cure_ledger_entry_whose_decision_came_from_an_external_proposer(clean):
+    row = next(r for r in clean.ledger.rows if r[9] == 1)
+    dec = list(clean.decisions)
+    d = list(dec[row[8]])
+    d[10] = 1                                                            # claim the cure decision was external-origin
+    dec[row[8]] = tuple(d)
+    a = audit(_rebuild(clean, clean.ledger.rows, dec))
+    assert a["kind_mismatches"] > 0 and not a["ok"]
+
+
+# =============================================================== a genuine cure may not create a NEW unrelated violation
+def test_genuine_cure_that_would_push_another_position_over_its_cap_is_cut():
+    pol, uni, md, cl, book, gate = make_world()
+    cl.band[:, 0] = 3                                                    # single-name hard cap 10%
+    px = md.px[T0]
+    cap = int(pol.single_cap[2])
+    x = pick(uni, md, cl, 0, cls=0, rating_max=4)
+    z = next(j for j in range(uni.n) if uni.cls[j] == 0 and md.buy_ok[T0, j] and md.rating[T0, j] <= 4
+             and uni.sector[j] != uni.sector[x] and not cl.restricted[0, j] and not cl.excl[T0, 0, uni.sector[j]])
+    book.cash[0] = int(cl.cash0[0]) * 2000                               # huge NAV: share rounding << friction
+    cash = int(book.cash[0])
+    book.qty[0, x] = int(0.15 * cash / 0.85) // int(px[x])               # X genuinely violates (15% vs 10%)
+    base = cash + int(book.qty[0, x]) * int(px[x])
+    book.qty[0, z] = cap * base // (int(px[z]) * (10_000 - cap))         # Z sits an eyelash below its own 10% cap
+    v = book.qty[0] * px
+    nav = int(book.cash[0] + v.sum())
+    pre = gate._items(v, nav, int(book.cash[0]), 0, 2)
+    assert ("S", x) in pre and ("S", z) not in pre and v[z] * 10_000 <= cap * nav
+    ex = gate.cure_excess(0, x, v, nav)
+    assert ex > 0
+    d = execute(gate, book, md, pol, Order(0, x, -1, ex, int(px[x]), KIND_CURE))
+    assert d.approved < ex                                               # costs from the full cure would breach Z
+    v = book.qty[0] * px
+    post = gate._items(v, int(book.cash[0] + v.sum()), int(book.cash[0]), 0, 2)
+    assert ("S", z) not in post                                          # no new violation, anywhere
+
+
+def test_cure_worsening_separates_new_violations_from_friction_on_existing_ones():
+    X, Y, Z = ("S", 1), ("S", 2), ("S", 3)
+    scope = {X, ("K", 0), ("C",)}
+    # new unrelated violation created by a cure: NOT allowed
+    assert cure_worsening({X: Fraction(1)}, {X: Fraction(9, 10), Z: Fraction(1, 10**6)}, scope) == (1, 0)
+    # existing unrelated violation nudged by friction: allowed, but counted and reported
+    assert cure_worsening({X: Fraction(1), Y: Fraction(1)}, {X: Fraction(9, 10), Y: Fraction(1) + Fraction(1, 10**6)}, scope) == (0, 1)
+    # the cured violation itself worsening: NOT allowed
+    assert cure_worsening({X: Fraction(1)}, {X: Fraction(11, 10)}, scope) == (1, 0)
+    # ordinary fill (scope None): any increase anywhere is not allowed
+    assert cure_worsening({Y: Fraction(1)}, {Y: Fraction(1) + Fraction(1, 10**9)}, None) == (1, 0)
+    # a clean cure
+    assert cure_worsening({X: Fraction(1)}, {X: Fraction(1, 2)}, scope) == (0, 0)
+
+
+def test_quick_demo_is_the_default_container_command_and_is_self_verifying(tmp_path, capsys):
+    code = cli.main(["demo", "--quick", "--clients", "10", "--days", "200", "--out", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert code == 0 and "EXECUTION INVARIANTS: PASS" in out
+    names = [r["name"] for r in json.loads((tmp_path / "results.json").read_text())["runs"]]
+    assert len(names) == 3 and any(n.startswith("ABLATION") for n in names)
+    assert cli.main(["verify", "--dir", str(tmp_path)]) == 0
+    assert 'CMD ["python", "-m", "aegis", "demo", "--quick"' in (pathlib.Path(__file__).parents[1] / "Dockerfile").read_text()

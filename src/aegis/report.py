@@ -174,6 +174,6 @@ td:first-child,th:first-child{{text-align:left}}.ok{{color:#16a34a;font-weight:6
 <table><tr><th>Risk band</th><th>Clients</th><th>Median annual return</th><th>Median Sharpe</th><th>Median max drawdown</th></tr>{perf}</table>
 <p>Whole book: {bk['ann_return_pct']}% p.a., Sharpe {bk['sharpe']}, max drawdown {bk['max_dd_pct']}%, turnover {bk['turnover_x_per_year']}x/yr,
 friction {bk['friction_bps_of_notional']} bps of notional. Gate latency p50 {lat['p50']} us, p99 {lat['p99']} us.</p>
-<h2>Crash scenario: book NAV index</h2>{_svg_lines(crash)}
+{('<h2>Crash scenario: book NAV index</h2>' + _svg_lines(crash)) if crash else ''}
 """
     path.write_text(doc, encoding="utf-8")

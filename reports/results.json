@@ -34,6 +34,7 @@
     "liquidity_breaches": 0,
     "price_breaches": 0,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -108,19 +109,19 @@
      "friction_bps_of_notional": 7.7
     },
     "latency_us": {
-     "p50": 45.2,
-     "p95": 73.7,
-     "p99": 103.6,
-     "max": 7418.1
+     "p50": 48.1,
+     "p95": 83.1,
+     "p99": 118.9,
+     "max": 7055.8
     },
     "throughput": {
      "orders": 25636,
-     "runtime_s": 3.67,
-     "orders_per_s_end_to_end": 6994
+     "runtime_s": 4.03,
+     "orders_per_s_end_to_end": 6362
     }
    },
    "hostile_orders": {},
-   "runtime_s": 3.67,
+   "runtime_s": 4.03,
    "stats": {
     "cure_orders": 7,
     "rebalance_orders": 25629,
@@ -159,6 +160,7 @@
     "liquidity_breaches": 0,
     "price_breaches": 0,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -233,19 +235,19 @@
      "friction_bps_of_notional": 7.6
     },
     "latency_us": {
-     "p50": 44.8,
-     "p95": 76.0,
-     "p99": 119.5,
-     "max": 7757.5
+     "p50": 50.2,
+     "p95": 112.1,
+     "p99": 158.2,
+     "max": 7397.5
     },
     "throughput": {
      "orders": 24158,
-     "runtime_s": 3.49,
-     "orders_per_s_end_to_end": 6930
+     "runtime_s": 4.48,
+     "orders_per_s_end_to_end": 5394
     }
    },
    "hostile_orders": {},
-   "runtime_s": 3.49,
+   "runtime_s": 4.48,
    "stats": {
     "cure_orders": 5,
     "rebalance_orders": 24153,
@@ -284,6 +286,7 @@
     "liquidity_breaches": 0,
     "price_breaches": 0,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -358,19 +361,19 @@
      "friction_bps_of_notional": 7.9
     },
     "latency_us": {
-     "p50": 45.0,
-     "p95": 72.3,
-     "p99": 104.6,
-     "max": 1070.0
+     "p50": 50.0,
+     "p95": 100.3,
+     "p99": 139.2,
+     "max": 3412.1
     },
     "throughput": {
      "orders": 24636,
-     "runtime_s": 3.66,
-     "orders_per_s_end_to_end": 6738
+     "runtime_s": 4.85,
+     "orders_per_s_end_to_end": 5077
     }
    },
    "hostile_orders": {},
-   "runtime_s": 3.66,
+   "runtime_s": 4.85,
    "stats": {
     "cure_orders": 3,
     "rebalance_orders": 24633,
@@ -409,6 +412,7 @@
     "liquidity_breaches": 0,
     "price_breaches": 0,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -483,19 +487,19 @@
      "friction_bps_of_notional": 8.0
     },
     "latency_us": {
-     "p50": 44.6,
-     "p95": 71.0,
-     "p99": 103.2,
-     "max": 6833.9
+     "p50": 65.2,
+     "p95": 108.7,
+     "p99": 140.5,
+     "max": 7884.1
     },
     "throughput": {
      "orders": 30928,
-     "runtime_s": 4.11,
-     "orders_per_s_end_to_end": 7527
+     "runtime_s": 5.8,
+     "orders_per_s_end_to_end": 5330
     }
    },
    "hostile_orders": {},
-   "runtime_s": 4.11,
+   "runtime_s": 5.8,
    "stats": {
     "cure_orders": 10,
     "rebalance_orders": 30918,
@@ -534,6 +538,7 @@
     "liquidity_breaches": 0,
     "price_breaches": 0,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 199,
     "eod_exceedances": {
      "unsuitable": 25,
      "excluded": 0,
@@ -608,15 +613,15 @@
      "friction_bps_of_notional": 10.3
     },
     "latency_us": {
-     "p50": 44.0,
-     "p95": 127.9,
-     "p99": 200.9,
-     "max": 10722.7
+     "p50": 77.7,
+     "p95": 227.4,
+     "p99": 383.1,
+     "max": 17027.3
     },
     "throughput": {
      "orders": 42877,
-     "runtime_s": 4.95,
-     "orders_per_s_end_to_end": 8663
+     "runtime_s": 8.51,
+     "orders_per_s_end_to_end": 5037
     }
    },
    "hostile_orders": {
@@ -624,7 +629,7 @@
     "TRIMMED": 5098,
     "APPROVED": 565
    },
-   "runtime_s": 4.95,
+   "runtime_s": 8.51,
    "stats": {
     "cure_orders": 1392,
     "rebalance_orders": 29927,
@@ -663,6 +668,7 @@
     "liquidity_breaches": 30315,
     "price_breaches": 591,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 0,
     "eod_exceedances": {
      "unsuitable": 1708,
      "excluded": 194,
@@ -737,22 +743,22 @@
      "friction_bps_of_notional": 172.6
     },
     "latency_us": {
-     "p50": 1.7,
-     "p95": 3.0,
-     "p99": 5.4,
-     "max": 18507.2
+     "p50": 1.9,
+     "p95": 4.5,
+     "p99": 13.7,
+     "max": 19240.6
     },
     "throughput": {
      "orders": 118359,
-     "runtime_s": 6.52,
-     "orders_per_s_end_to_end": 18141
+     "runtime_s": 8.66,
+     "orders_per_s_end_to_end": 13672
     }
    },
    "hostile_orders": {
     "APPROVED": 10893,
     "REJECTED": 603
    },
-   "runtime_s": 6.52,
+   "runtime_s": 8.66,
    "stats": {
     "cure_orders": 71367,
     "rebalance_orders": 35496,
@@ -791,6 +797,7 @@
     "liquidity_breaches": 0,
     "price_breaches": 0,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -865,19 +872,19 @@
      "friction_bps_of_notional": 7.7
     },
     "latency_us": {
-     "p50": 44.2,
-     "p95": 67.8,
-     "p99": 87.2,
-     "max": 458.9
+     "p50": 47.6,
+     "p95": 81.7,
+     "p99": 119.8,
+     "max": 1632.5
     },
     "throughput": {
      "orders": 29668,
-     "runtime_s": 3.9,
-     "orders_per_s_end_to_end": 7610
+     "runtime_s": 4.43,
+     "orders_per_s_end_to_end": 6704
     }
    },
    "hostile_orders": {},
-   "runtime_s": 3.9,
+   "runtime_s": 4.43,
    "stats": {
     "cure_orders": 13,
     "rebalance_orders": 29655,
@@ -916,6 +923,7 @@
     "liquidity_breaches": 0,
     "price_breaches": 0,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -990,19 +998,19 @@
      "friction_bps_of_notional": 7.8
     },
     "latency_us": {
-     "p50": 44.2,
-     "p95": 66.9,
-     "p99": 81.0,
-     "max": 586.5
+     "p50": 48.3,
+     "p95": 106.8,
+     "p99": 148.3,
+     "max": 2748.3
     },
     "throughput": {
      "orders": 28206,
-     "runtime_s": 3.76,
-     "orders_per_s_end_to_end": 7497
+     "runtime_s": 4.86,
+     "orders_per_s_end_to_end": 5798
     }
    },
    "hostile_orders": {},
-   "runtime_s": 3.76,
+   "runtime_s": 4.86,
    "stats": {
     "cure_orders": 11,
     "rebalance_orders": 28195,
@@ -1041,6 +1049,7 @@
     "liquidity_breaches": 0,
     "price_breaches": 0,
     "price_recompute_mismatches": 0,
+    "cure_friction_increases": 0,
     "eod_exceedances": {
      "unsuitable": 0,
      "excluded": 0,
@@ -1115,19 +1124,19 @@
      "friction_bps_of_notional": 7.6
     },
     "latency_us": {
-     "p50": 45.2,
-     "p95": 104.6,
-     "p99": 210.4,
-     "max": 9505.6
+     "p50": 47.8,
+     "p95": 88.3,
+     "p99": 150.4,
+     "max": 11299.6
     },
     "throughput": {
      "orders": 8604,
-     "runtime_s": 1.73,
-     "orders_per_s_end_to_end": 4973
+     "runtime_s": 1.69,
+     "orders_per_s_end_to_end": 5087
     }
    },
    "hostile_orders": {},
-   "runtime_s": 1.73,
+   "runtime_s": 1.69,
    "stats": {
     "cure_orders": 0,
     "rebalance_orders": 8604,

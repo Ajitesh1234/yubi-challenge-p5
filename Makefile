@@ -1,10 +1,16 @@
 PY ?= python3
-.PHONY: run run-local test bench verify clean
+.PHONY: run run-full run-local run-local-full test bench verify clean
 
-run:            ## build the container and run everything end to end (about 1 minute)
+run:            ## build the container and run the quick end-to-end demo (build + run well under 3 minutes)
 	docker build -t aegis . && docker run --rm -v "$(CURDIR)/reports:/app/reports" aegis
 
-run-local:      ## same without Docker (needs: pip install --require-hashes -r requirements.txt)
+run-full:       ## full demo in the container (adds out-of-sample seeds and crash baselines, about 1 minute)
+	docker build -t aegis . && docker run --rm -v "$(CURDIR)/reports:/app/reports" aegis python -m aegis demo --out /app/reports
+
+run-local:      ## quick demo without Docker (needs: pip install --require-hashes -r requirements.txt)
+	PYTHONPATH=src $(PY) -m aegis demo --quick
+
+run-local-full: ## full demo without Docker
 	PYTHONPATH=src $(PY) -m aegis demo
 
 test:

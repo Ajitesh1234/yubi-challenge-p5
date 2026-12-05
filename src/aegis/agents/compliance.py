@@ -138,17 +138,17 @@ class ComplianceGate:
         post = self._items(v2, cash2 + int(v2.sum()), cash2, c, b)
         bits = 0
         for k, (n2, d2) in post.items():
-            if touched is not None and k not in touched:
-                continue
             n1, d1 = pre.get(k, (0, 1))
-            if n2 * d1 > n1 * d2:
+            if touched is not None and k not in touched and k in pre:
+                continue        # genuine cure, unrelated PRE-EXISTING violation: moves by execution friction alone (reported)
+            if n2 * d1 > n1 * d2:   # everything else, incl. any violation the cure would newly CREATE anywhere
                 bits |= self._BIT[k[0]]
         return bits
 
     # ------------------------------------------------------------------ the decision
     def review(self, o: Order, origin: int = 0) -> Decision:
         """origin: 0 = internal agent, 1 = external/untrusted proposer (kept separate from order kind)."""
-        d = self._review(o)
+        d = self._review(o, origin)
         ref = int(o.ref_px) if isinstance(o.ref_px, (int, np.integer)) else 0
         self.log.append((len(self.log), self.t, o.client, o.instr, o.side, o.qty, d.approved, d.bits, d.status,
                          o.kind, origin, ref))
@@ -160,7 +160,7 @@ class ComplianceGate:
     def _reject(self, bits: int) -> Decision:
         return Decision(0, bits, False, "REJECTED")
 
-    def _review(self, o: Order) -> Decision:
+    def _review(self, o: Order, origin: int = 0) -> Decision:
         c, i, side, q, ref, kind = o
         if not self.enabled:   # ablation mode: no protection at all (only drop impossible orders)
             ok = isinstance(q, (int, np.integer)) and 0 <= c < self.cl.n and 0 <= i < self.uni.n and q > 0 and o.side in (1, -1)
@@ -189,7 +189,9 @@ class ComplianceGate:
                 bits |= NO_SHORT
                 q1 = max(held, 0)
             exempt = False
-            if kind == KIND_CURE:                                 # entitlement is re-derived here; labels are not trusted
+            if kind == KIND_CURE and origin == 0:                 # entitlement is re-derived here; labels are not trusted,
+                #                                                   and ONLY internal agents may hold cure privileges at all:
+                #                                                   an external "cure" is downgraded to an ordinary sell
                 ex = self.cure_excess(c, i, v, nav)
                 if ex > 0:
                     exempt, q1 = True, min(q1, ex)                # a cure can only sell what actually needs curing
