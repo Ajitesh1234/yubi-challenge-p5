@@ -8,7 +8,7 @@
 **Target Commit Hash:** 45d55193a53aa1cfbac19de288e9538673778fc8
 
 ## 1. Problem Definition
-Run 50 client mandates for two simulated years with cooperating agents: zero compliance breaches and zero unsuitable trades, even when an agent misbehaves (bug, prompt injection) or markets break.
+Run 50 client mandates for two simulated years with cooperating agents: zero active compliance breaches and zero unsuitable trades, even when an agent misbehaves (bug, prompt injection) or markets break.
 
 ## 2. Solution Approach with use case
 1. Each client has a risk band (1-5), exclusions, banned symbols, cash floor, KYC status; mandates change mid-run.
@@ -23,7 +23,7 @@ Trade-offs: deterministic gate, not an LLM (provable; LLM proposals untrusted); 
 
 ## 4. System Architecture & Technical Approach
 Policy is data (`config/policy.yaml`): per band risk rating, single-name, sector and asset-class caps; global turnover, 5%-of-ADV liquidity, fat-finger band. Validated, read-only, hashed.
-Gate: largest buy q such that all rules hold on the **post-trade** portfolio at exact fill cost (binary search; rules monotone in q). For **every fill**, the exact severity of each violation (excess over cap / NAV, integer cross-multiplication) must not increase, fees and slippage included. Ordinary fills: all violations. A **genuine cure** (a sell of an ineligible position or one in actual violation) is judged on the violations it trades; a strict global rule would deadlock cures, since every trade shrinks NAV. A pre-emptive early-warning cure gets no relaxation.
+Gate: largest buy q such that all rules hold on the **post-trade** portfolio at exact fill cost (binary search; rules monotone in q). For **ordinary fills**, the exact severity of every violation (excess over cap / NAV, integer cross-multiplication) must not increase, fees and slippage included. A **genuine cure** (a sell of an ineligible position or one in actual violation) is judged on the violations it trades; a strict global rule would deadlock cures, since every trade shrinks NAV. A pre-emptive early-warning cure gets no relaxation.
 Only internal agents hold cure privileges (an external "cure" is an ordinary sell), entitlement is re-derived, and a cure may never create a new violation. Liquidity splits pro-rata.
 
 ## 5. Invariants, Concurrency & Edge Conditions
