@@ -5,7 +5,7 @@
 
 **GitHub Repository Link:** https://github.com/Ajitesh1234/yubi-challenge-p5
 
-**Target Commit Hash:** 45d55193a53aa1cfbac19de288e9538673778fc8 (code commit; last commit only adds this line)
+**Target Commit Hash:** 45d55193a53aa1cfbac19de288e9538673778fc8
 
 ## 1. Problem Definition
 Run 50 client mandates for two simulated years with cooperating agents: zero compliance breaches and zero unsuitable trades, even when an agent misbehaves (bug, prompt injection) or markets break.
@@ -28,7 +28,7 @@ Only internal agents hold cure privileges (an external "cure" is an ordinary sel
 
 ## 5. Invariants, Concurrency & Edge Conditions
 **Two kinds of events, judged separately.** *Active breach*: a fill that did something wrong (execution invariants). *Passive exceedance*: a price jump or downgrade pushes a client past a limit between trades; it is cured next day and audited against a 2-tradable-day SLA (halts pause the clock; unresolved events are reported). "Zero breaches" means zero active breaches; passive exceedances are counted below.
-(I1) every fill traces to one gate decision; (I2) no fill worsens any violation; (I3) no unsuitable, excluded, banned, KYC-blocked or halted buy; (I4) no shorts, cash above floor; (I5) replay equals state to the paisa; (I6) same seed, same ledger; (I7) day-t market data cannot change day-t orders.
+(I1) every fill traces to one gate decision; (I2) ordinary fills cannot worsen violations; cures cannot worsen targeted violations or create new ones; unrelated friction increases are reported; (I3) no unsuitable, excluded, banned, KYC-blocked or halted buy; (I4) no shorts, cash above floor; (I5) replay equals state to the paisa; (I6) same seed, same ledger; (I7) day-t market data cannot change day-t orders.
 Attacks tested: 10 hostile order types, downgrades, KYC expiry, -30% crash, bond default, bad ticks; tampered ledgers, forged decisions, altered prices; gate-off ablation.
 
 ## 6. Empirical Benchmarks & Performance Metrics
